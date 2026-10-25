@@ -93,3 +93,33 @@ project build outputs are not committed. The shader-source submodule commit
 and parent gitlink record the source changes.
 
 No in-game visual or performance result is implied by successful compilation.
+
+## Coverage experiment (second test)
+
+The second test changes only `gta_default` and `gta_reflect` PS3. It retains the
+first test's `saturate(2.5*a-1.5)` remap and unchanged CPU module. Where the
+existing remap selector (`abs(shadowmap_res.x)==0`) applies, it restores combined
+texture/vertex alpha and uses a 4x4 ordered Bayer matrix with sixteen thresholds
+`(rank+0.5)/16`. The selector is shared with other draws and is not a plant ID.
+Other draws retain FF's texture-alpha boost/cutout and 2x2 thresholds.
+
+This is a whole-pixel software approximation, not an implementation of Xbox
+hardware alpha-to-mask or its multisample resolve. The retained FF stipple filter
+receives the partial-coverage mask through the new maximum threshold (31/32),
+rather than stopping it at the previous 0.8 threshold. Its existing spatial
+filter kernel is unchanged. It can soften the pattern but cannot reproduce
+subpixel coverage or temporal accumulation. No new texture fetches are added;
+the shaders execute additional arithmetic, including on unselected draws.
+
+Install the coverage overlay on the first test; it contains only the two FXC
+files. Keep the existing ASI and diagnostic INI. A separate rollback archive
+restores the first test's two FXC files. Compare the same plants/camera at fixed
+sliders, especially early fade, leaf edges, nearby density, camera movement and
+reflections. Restoring vertex alpha may expose differences in PC model vertex
+data; Xbox/PC geometry vertex colors have not been compared for every model.
+
+Validation checks compiled-stage isolation (only PS3 differs), reassembly,
+execution of the compiled coverage arithmetic over a repeated pixel grid,
+sixteen distinct thresholds, all seventeen coverage counts including empty/full,
+and preservation of the unselected FF threshold pattern. Compilation does not
+establish visual quality or GPU cost in game.
