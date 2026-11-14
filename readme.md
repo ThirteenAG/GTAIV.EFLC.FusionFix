@@ -197,6 +197,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Restored missing lamppost coronas and uncompressed corona texture from console
 - Added new tree LOD atlas based on the PC trees
 - Fixed PC grass models stuck underground
+- Increased procedural vegetation capacity to 4,096 surface triangles and 1,024 objects and pending additions, reducing capacity-related pop-in in dense areas
 - Fixed jagged vehicle reflections
 - LOD lights now appear at the appropriate time and can render in cutscene, like on the console version
 - Added an option to allow depth related postfx effect to render behind transparent objects properly
