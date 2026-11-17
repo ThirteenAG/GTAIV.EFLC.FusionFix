@@ -167,6 +167,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - [Fixed forced "definition off" setting in cutscenes, now cutscenes will respect the menu setting](https://github.com/GTAmodding/GTAIV-Issues-List/issues/5)
 - [Fixed DLC car lights in TBoGT](https://github.com/GTAmodding/GTAIV-Issues-List/issues/3)
 - [Fixed various issues related to frame rate](https://github.com/GTAmodding/GTAIV-Issues-List/issues/112)
+- Fixed crouching and standing camera transitions speeding up at higher frame rates, including while aiming
 - Cutscene animations follow their audio smoothly at any frame rate, without trembling and without drifting out of sync
 - Fixed the game, script and screen fade timers running slow at high frame rates, which caused the infinite loading screen around some cutscenes (Off Route)
 - Fixed cops and other peds staying in cover and doing nothing at frame rates above 30
@@ -204,14 +205,17 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Added an option to apply MSAA for various reflection maps
 - Restored higher shadow render distance from old versions of the game
 - Improved cascaded shadows performance, and added an option to double their resolution
+- Fixed sun shadows appearing a frame late when turning the camera
 - Added dynamic shadows for trees
 - Restored night shadow for vehicles
 - Made night shadows resolution be adjusted by night shadows option
 - Reworked night shadows: sharper, the most visible lights get them first and keep them, and they fade with distance instead of popping in and out
+- Camera cuts and look-behind refresh world and cutscene night shadows immediately
 - Streetlights keep the shadows of buildings, trees and props from frame to frame, so every nearby streetlight casts them at almost no cost; people and vehicles are added for the nearest ones
 - Vehicles and the people in them keep their night shadows while the player's headlights cast theirs; lampposts no longer shadow their own light
 - The player's headlights cast shadows: the game never passed their shadow to the lighting, so nothing ever showed it. Their shadows are aimed along the beam, much sharper, and fade out 35 metres ahead
 - Interiors seen through doorways and windows now block the sun, so their shadows no longer go missing
+- Streetlights and other lamps just behind the camera keep lighting the ground in view, instead of switching off when the camera turns slightly
 - Added several cheat code to enable seasonal events, restore some unused player assets for Niko and Johnny, speed up game physics, and spawn some vehicles in TLAD and TBoGT, they can be found hidden in relevant locations, or finding them [here](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/blob/master/source/cheats.ixx)
 
 ### Scripts

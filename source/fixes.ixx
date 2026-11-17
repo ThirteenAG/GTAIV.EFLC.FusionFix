@@ -526,11 +526,135 @@ namespace CameraAutoCenter
     }
 }
 
+// The lights of fixtures out of view. The game processes an entity's lights (lampposts, wall lamps) only when a render
+// phase's scan returned the entity, although its light code also takes entities out of view within 35 units of the
+// camera. A lamppost just behind the camera still lights the ground in view, but with Night Shadows off no phase returns
+// it, so its light pool comes and goes as the camera turns. Fixtures near the camera that the game skipped in a frame
+// get their lights processed after the game's own pass.
+namespace FixtureLights
+{
+    // The game's 35 units, plus how far the camera may move between two searches
+    constexpr float SearchRange = 60.0f;
+    constexpr uint32_t SearchFrames = 15;
+
+    struct Fixture
+    {
+        rage::fwPool<void*>* pool;
+        int32_t index;
+        uintptr_t entity;
+        bool processed;
+    };
+    std::vector<Fixture> fixtures; // Sorted by entity
+    uint32_t lastSearch = 0;
+
+    float* pCameraPosition = nullptr;
+
+    bool IsNear(uintptr_t entity)
+    {
+        auto matrix = *(uintptr_t*)(entity + 0x20);
+        auto position = (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
+        auto dx = position[0] - pCameraPosition[0], dy = position[1] - pCameraPosition[1], dz = position[2] - pCameraPosition[2];
+        return dx * dx + dy * dy + dz * dz < SearchRange * SearchRange;
+    }
+
+    // Lampposts are objects, or dummy objects before they become objects; other fixtures are part of the map
+    void Search()
+    {
+        fixtures.clear();
+        for (auto pool : { CObject::GetObjectsPool(), *EntityLights::pDummyPool, *EntityLights::pBuildingPool })
+        {
+            for (int32_t i = 0; pool && i < pool->GetSize(); i++)
+            {
+                auto entity = (uintptr_t)pool->GetSlot(i);
+                if (entity && IsNear(entity))
+                {
+                    auto modelInfo = EntityLights::ModelInfo(entity);
+                    if (modelInfo && EntityLights::CBaseModelInfo__GetNum2dEffects((void*)modelInfo) > 0)
+                        fixtures.push_back({ pool, i, entity, false });
+                }
+            }
+        }
+        std::sort(fixtures.begin(), fixtures.end(), [](const Fixture& a, const Fixture& b) { return a.entity < b.entity; });
+    }
+
+    void NoteProcessed(uintptr_t entity)
+    {
+        auto it = std::lower_bound(fixtures.begin(), fixtures.end(), entity, [](const Fixture& f, uintptr_t e) { return f.entity < e; });
+        if (it != fixtures.end() && it->entity == entity)
+            it->processed = true;
+    }
+
+    // As the game's pre-render of the entity does it: shown, its lights on, not inside an interior (those are drawn
+    // through their rooms), and the camera's room shows exterior lights
+    void Process(uintptr_t entity)
+    {
+        float fade;
+        if (EntityLights::GetLightFade((uint8_t*)entity, false, fade))
+            EntityLights::CEntity__ProcessLightsForEntity((void*)entity, fade);
+    }
+
+    void ProcessSkipped()
+    {
+        for (auto& fixture : fixtures)
+        {
+            if (!fixture.processed && fixture.pool->GetSlot(fixture.index) == (void*)fixture.entity)
+                Process(fixture.entity);
+            fixture.processed = false;
+        }
+
+        if (*CTimer::m_frameCount - lastSearch >= SearchFrames)
+        {
+            lastSearch = *CTimer::m_frameCount;
+            Search();
+        }
+    }
+}
+
+// The audio engine's submixes each have a lock. The mixing thread takes a submix's lock and then those of its inputs;
+// connecting an input takes the input's lock and then the lock of the submix it goes into. When an effect chain is
+// made while the mixing thread is at the same two submixes, each thread holds the lock the other waits for: the game
+// stays on its loading screen forever (seen at start, in the audio engine's init). Both paths take one common lock
+// first, so one of them finishes before the other starts.
+namespace AudioSubmixLocks
+{
+    CRITICAL_SECTION Lock;
+
+    SafetyHookInline shConnect = {};
+    int __fastcall Connect(void* submix, void* edx, void* input)
+    {
+        EnterCriticalSection(&Lock);
+        auto ret = shConnect.unsafe_fastcall<int>(submix, edx, input);
+        LeaveCriticalSection(&Lock);
+        return ret;
+    }
+
+    SafetyHookInline shMix = {};
+    int __fastcall Mix(void* submix, void* edx, void* out, int32_t samples, void* buffer)
+    {
+        EnterCriticalSection(&Lock);
+        auto ret = shMix.unsafe_fastcall<int>(submix, edx, out, samples, buffer);
+        LeaveCriticalSection(&Lock);
+        return ret;
+    }
+}
+
 class Fixes
 {
 public:
     Fixes()
     {
+        FusionFix::onInitEvent() += []()
+        {
+            auto pattern = hook::pattern("83 EC 08 53 55 8B D9 56 57 8D 83 5C 04 00 00 50 8D 4C 24 14 E8 ? ? ? ? 83 BB 48 04 00 00 08");
+            if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+            {
+                InitializeCriticalSection(&AudioSubmixLocks::Lock);
+                AudioSubmixLocks::shConnect = safetyhook::create_inline(pattern.get_first(0), AudioSubmixLocks::Connect);
+                pattern = hook::pattern("83 EC 08 53 8B 5C 24 14 55 56 8B F1 57 80 BE 59 04 00 00 00");
+                AudioSubmixLocks::shMix = safetyhook::create_inline(pattern.get_first(0), AudioSubmixLocks::Mix);
+            }
+        };
+
         FusionFix::onInitEventAsync() += []()
         {
             SettingsReader reader;
@@ -1459,6 +1583,29 @@ public:
                 {
                     auto pattern = find_pattern("F6 80 ? ? ? ? ? 75 ? 8D 04 24", "F6 80 ? ? ? ? ? 75 ? 0F 57 C0 8D 04 24");
                     injector::MakeNOP(pattern.get_first(7), 2, true);
+                }
+            }
+
+            // Keep the lights of fixtures just out of view
+            {
+                auto pattern = hook::pattern("55 8B EC 83 E4 F0 81 EC 08 01 00 00 56 8B F1 57 8B 4E 24 F7 C1 00 01 00 00 0F 85");
+                if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+                {
+                    FixtureLights::pCameraPosition = *pattern.get_first<float*>(0x75);
+
+                    static auto ProcessLightsHook = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
+                    {
+                        if (!EntityLights::gatheringShadows)
+                            FixtureLights::NoteProcessed(regs.ecx);
+                    });
+
+                    // CVisualEffects::UpdateAfterPreRender: submit skipped fixtures before Coronas::Push publishes
+                    // and clears the list, so their coronas do not carry into the next frame.
+                    pattern = hook::pattern("84 C0 74 0D F3 0F 10 05 ? ? ? ? F3 0F 11 04 24 E8 ? ? ? ? 83 3D");
+                    static auto BeforeCoronaPushHook = safetyhook::create_mid(pattern.get_first(17), [](SafetyHookContext&)
+                    {
+                        FixtureLights::ProcessSkipped();
+                    });
                 }
             }
         };
