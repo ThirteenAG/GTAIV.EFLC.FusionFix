@@ -1,4 +1,6 @@
 {
+  "Shader Precompilation": "Shader Precompilation",
+  "MAIN.ShaderPrecompile.description": "Prepares shared shaders before the menu in Complete Edition. Adds startup time and may reduce stuttering when effects first appear.",
   "Action Cam": "Fence Climb & Car Jack Camera",
   "Alt. Dialogues": "Alternate Dialogues",
   "Always Run": "Always Run",

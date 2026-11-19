@@ -2619,6 +2619,12 @@ public:
 
 
 public:
+    static auto GetFontPrintString()
+    {
+        using PrintString = void(__cdecl*)(float, float, const wchar_t*, int32_t, int32_t);
+        return printTab.original<PrintString>();
+    }
+
     // A setting of Fusion Fix or another plugin applied after a restart was changed since the game was started: the
     // line below the menu says the game must be restarted (FF_RESTART), as it always did for the graphics API
     static bool RestartPending() { return PendingRestarts() > 0; }

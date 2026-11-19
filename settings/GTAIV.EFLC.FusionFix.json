@@ -20,6 +20,12 @@
   ],
   "settings": [
     {
+      "id": "MAIN.ShaderPrecompile", "type": "bool", "default": 1,
+      "label": "@Shader Precompilation", "description": "@MAIN.ShaderPrecompile.description",
+      "page": "game", "group": "@group.startup", "control": [ "switch", "cycler" ], "apply": "restart",
+      "presets": { "vanilla": 0, "recommended": 1, "enhanced": 1 }
+    },
+    {
       "id": "MAIN.SkipIntro", "type": "bool", "default": 1,
       "label": "@Skip Intro", "description": "@MAIN.SkipIntro.description",
       "page": "game", "group": "@group.startup", "control": [ "switch", "cycler" ], "apply": "restart",

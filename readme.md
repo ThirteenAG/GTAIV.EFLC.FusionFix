@@ -111,6 +111,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 
 - **Skip Intro**, added an option to skip intro
 - **Skip Menu**, added an option to skip main menu after startup
+- **Shader Precompilation**, prepares shared effects before the menu in Complete Edition to reduce first-use stuttering; adds startup time
 - **Letterbox**, draws cutscene borders on top and bottom of the screen
 - **Pillarbox**, draws cutscene borders on screen sides in ultrawide
 - **Transparent Map Menu**, makes the map screen background transparent
