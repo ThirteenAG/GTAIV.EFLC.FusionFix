@@ -1476,5 +1476,14 @@ namespace ShaderWarmUp::IntroProfiles
         { "gta_vehicle_paint3.fxc:lightweight4_drawskinned:0", SkinnedTwinUV, 52, Scene, D3DPT_TRIANGLELIST, true,
             { { D3DRS_ALPHATESTENABLE, TRUE }, { D3DRS_ALPHAREF, 100 }, { D3DRS_ALPHABLENDENABLE, TRUE }, { D3DRS_DESTBLENDALPHA, D3DBLEND_INVSRCALPHA } },
             { { D3DVERTEXTEXTURESAMPLER0, D3DFMT_UNKNOWN, ClampPointVolume4 }, { 0, D3DFMT_DXT1, WrapAniso4 }, { 1, D3DFMT_DXT5, WrapAniso4 }, { 2, D3DFMT_DXT1, WrapAniso4 }, { 4, D3DFMT_DXT1, WrapLinear4 }, { 13, D3DFMT_R32F, ClampPointMipNone4 }, { 15, D3DFMT_D24X8, ClampLinearMipNone4 } } },
+        { "gta_normal.fxc:lightweight0_draw:0", StaticTangent, 52, Scene, D3DPT_TRIANGLELIST, true,
+            { { D3DRS_ALPHATESTENABLE, TRUE }, { D3DRS_ALPHABLENDENABLE, TRUE }, { D3DRS_DESTBLENDALPHA, D3DBLEND_INVSRCALPHA } },
+            { { 0, D3DFMT_DXT1, WrapAniso4 }, { 1, D3DFMT_DXT1, WrapAniso4 }, { 10, D3DFMT_A8R8G8B8, ClampLinear4 }, { 13, D3DFMT_R32F, ClampPointMipNone4 }, { 15, D3DFMT_D24X8, ClampLinearMipNone4 } } },
+        { "gta_ped.fxc:lightweight4_draw:0", StaticTangent, 52, Scene, D3DPT_TRIANGLELIST, true,
+            { { D3DRS_ALPHATESTENABLE, TRUE }, { D3DRS_ALPHAREF, 100 }, { D3DRS_ALPHABLENDENABLE, TRUE }, { D3DRS_DESTBLENDALPHA, D3DBLEND_INVSRCALPHA } },
+            { { 0, D3DFMT_DXT5, WrapAniso4 }, { 1, D3DFMT_UNKNOWN, WrapAniso4 }, { 2, D3DFMT_UNKNOWN, ClampPointVolume4 }, { 4, D3DFMT_DXT1, WrapAniso4 }, { 5, D3DFMT_DXT1, WrapAniso4 }, { 10, D3DFMT_A8R8G8B8, ClampLinear4 }, { 13, D3DFMT_R32F, ClampPointMipNone4 }, { 15, D3DFMT_D24X8, ClampLinearMipNone4 } } },
+        { "gta_normal.fxc:draw:0", StaticTangent, 52, Half, D3DPT_TRIANGLELIST, true,
+            { { D3DRS_ALPHATESTENABLE, TRUE }, { D3DRS_CULLMODE, D3DCULL_NONE }, { D3DRS_ALPHABLENDENABLE, TRUE }, { D3DRS_DESTBLENDALPHA, D3DBLEND_INVSRCALPHA } },
+            { { 0, D3DFMT_DXT1, WrapAniso4 }, { 1, D3DFMT_DXT1, WrapAniso4 }, { 10, D3DFMT_A8R8G8B8, ClampLinear4 }, { 13, D3DFMT_R32F, ClampPointMipNone4 }, { 15, D3DFMT_D24X8, ClampLinearMipNone4 } } },
     };
 }
