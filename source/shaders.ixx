@@ -606,6 +606,7 @@ namespace ShaderWarmUp
         std::map<UINT, ComPtr<IDirect3DVertexBuffer9>> Streams;
         ComPtr<IDirect3DIndexBuffer9> Indices;
         ComPtr<IDirect3DSurface9> TextureDepth;
+        ComPtr<IDirect3DSurface9> ShadowDepth24;
         ComPtr<IDirect3DSurface9> ReflectionColor;
         ComPtr<IDirect3DSurface9> ReflectionDepth;
 
@@ -675,6 +676,15 @@ namespace ShaderWarmUp
                     if (FAILED(result = texture->GetSurfaceLevel(0, TextureDepth.GetAddressOf()))) return result;
                 }
                 depth = TextureDepth.Get();
+            }
+            if (layout.Depth == D3DFMT_D24X8)
+            {
+                if (!ShadowDepth24)
+                {
+                    auto result = device->CreateDepthStencilSurface(4, 4, layout.Depth, D3DMULTISAMPLE_NONE, 0, TRUE, ShadowDepth24.GetAddressOf(), nullptr);
+                    if (FAILED(result)) return result;
+                }
+                depth = ShadowDepth24.Get();
             }
             return device->SetDepthStencilSurface(layout.Depth ? depth : nullptr);
         }
@@ -923,7 +933,7 @@ namespace ShaderWarmUp
                             }
                             if (SUCCEEDED(variant)) succeeded++;
                             else { failed++; lastError = variant; }
-                            Diagnostics::Trace("intro_variant", std::format("pass={} hr={:08X} atlasOverride={}", pass, static_cast<uint32_t>(variant), withCascadeAtlas));
+                            Diagnostics::Trace("intro_variant", std::format("pass={} hr={:08X} atlasOverride={} row={}", pass, static_cast<uint32_t>(variant), withCascadeAtlas, &profile - IntroProfiles::Draws));
                         };
                         drawProfile(false);
                         if (profile.AlsoDrawCascadeAtlas) drawProfile(true);
