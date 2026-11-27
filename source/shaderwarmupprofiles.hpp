@@ -1595,5 +1595,14 @@ namespace ShaderWarmUp::IntroProfiles
         { "gta_glass_reflect.fxc:lightweight0_draw:0", Static, 36, Scene, D3DPT_TRIANGLELIST, true,
             { { D3DRS_ALPHATESTENABLE, TRUE }, { D3DRS_ALPHABLENDENABLE, TRUE }, { D3DRS_SCISSORTESTENABLE, TRUE } },
             { { 0, D3DFMT_DXT5, WrapAniso4 }, { 1, D3DFMT_DXT1, WrapLinear4 }, { 10, D3DFMT_A8R8G8B8, ClampLinear4 }, { 13, D3DFMT_R32F, ClampPointMipNone4 }, CascadeDepth } },
+        { "gta_vehicle_badges.fxc:lightweight4_drawskinned:0", SkinnedTangent, 60, Scene, D3DPT_TRIANGLELIST, true,
+            { { D3DRS_ALPHATESTENABLE, TRUE }, { D3DRS_ALPHAREF, 100 }, { D3DRS_ALPHABLENDENABLE, TRUE }, { D3DRS_SCISSORTESTENABLE, TRUE } },
+            { { D3DVERTEXTEXTURESAMPLER0, D3DFMT_UNKNOWN, ClampPointVolume4 }, { 0, D3DFMT_DXT5, WrapAniso4 }, { 1, D3DFMT_DXT1, WrapAniso4 }, { 2, D3DFMT_DXT1, WrapLinear4 }, { 4, D3DFMT_UNKNOWN, WrapLinear4 }, { 13, D3DFMT_R32F, ClampPointMipNone4 }, CascadeDepth } },
+        { "gta_vehicle_lightsemissive.fxc:lightweight4_drawskinned:0", SkinnedTwinUV, 52, Scene, D3DPT_TRIANGLELIST, true,
+            { { D3DRS_ALPHATESTENABLE, TRUE }, { D3DRS_ALPHAREF, 100 }, { D3DRS_ALPHABLENDENABLE, TRUE }, { D3DRS_SCISSORTESTENABLE, TRUE } },
+            { { D3DVERTEXTEXTURESAMPLER0, D3DFMT_UNKNOWN, ClampPointVolume4 }, { 0, D3DFMT_DXT5, WrapAniso4 }, { 1, D3DFMT_DXT1, WrapAniso4 }, { 2, D3DFMT_DXT1, WrapLinear4 }, { 4, D3DFMT_UNKNOWN, WrapLinear4 }, { 13, D3DFMT_R32F, ClampPointMipNone4 }, CascadeDepth } },
+        { "gta_vehicle_vehglass.fxc:lightweight4_drawskinned:0", SkinnedTwinUV, 52, Scene, D3DPT_TRIANGLELIST, true,
+            { { D3DRS_ALPHATESTENABLE, TRUE }, { D3DRS_ALPHAREF, 100 }, { D3DRS_ALPHABLENDENABLE, TRUE }, { D3DRS_SCISSORTESTENABLE, TRUE } },
+            { { D3DVERTEXTEXTURESAMPLER0, D3DFMT_UNKNOWN, ClampPointVolume4 }, { 0, D3DFMT_DXT5, WrapAniso4 }, { 1, D3DFMT_DXT1, WrapAniso4 }, { 2, D3DFMT_DXT1, WrapLinear4 }, { 4, D3DFMT_UNKNOWN, WrapLinear4 }, { 13, D3DFMT_R32F, ClampPointMipNone4 }, CascadeDepth } },
     };
 }
