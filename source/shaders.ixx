@@ -684,7 +684,7 @@ namespace ShaderWarmUp
             auto& texture = Textures[sample.Format];
             if (sample.Format && !texture)
             {
-                const DWORD usage = sample.Format == IntroProfiles::SampleableDepth ? D3DUSAGE_DEPTHSTENCIL : 0;
+                const DWORD usage = (sample.Format == IntroProfiles::SampleableDepth || sample.Format == D3DFMT_D24X8) ? D3DUSAGE_DEPTHSTENCIL : 0;
                 auto result = device->CreateTexture(4, 4, 1, usage, sample.Format, D3DPOOL_DEFAULT, texture.GetAddressOf(), nullptr);
                 if (FAILED(result)) return result;
             }
