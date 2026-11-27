@@ -270,7 +270,10 @@ public:
             Antialiasing::detail::SafeRelease(target->Surface);
             if (target->Game)
             {
-                rage::grcTextureFactoryPC::RTCache.erase((*target)->mName);
+                {
+                    std::lock_guard guard(rage::grcTextureFactoryPC::rtCacheLock);
+                    rage::grcTextureFactoryPC::RTCache.erase((*target)->mName);
+                }
                 (*target)->Destroy();
                 *target = {};
             }

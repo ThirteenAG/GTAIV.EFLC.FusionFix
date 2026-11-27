@@ -3,6 +3,7 @@ module;
 #include <common.hxx>
 #include <concepts>
 #include <mutex>
+#include <span>
 #include <set>
 #include <unordered_set>
 #include <unordered_map>
@@ -10,9 +11,12 @@ module;
 #include <atomic>
 #include <tuple>
 #include <chrono>
-#include <D3DX9Shader.h>
+#include <d3dx9.h>
 #include <d3dx9tex.h>
 #include <format>
+#include <wrl/client.h>
+#include <map>
+#include <initializer_list>
 
 export module shaders;
 
@@ -60,8 +64,14 @@ int GetFusionShaderID(T pShader)
 // Prepare the shared effect library after the logos, while CApp::UpdateLoop still pumps the native loading loop.
 // D3D9 needs draws to warm the driver. These representative layouts and targets do not cover every model layout
 // or graphics-setting combination; effects loaded later retain the normal loading-screen warm-up.
+#include "shaderwarmupprofiles.hpp"
+
 namespace ShaderWarmUp
 {
+    export inline std::atomic<HRESULT(*)()> prepareAmbientOcclusion{};
+    export inline std::atomic<void(*)(IDirect3DDevice9*, IDirect3DVertexShader9*)> preparePostFxDraws{};
+    export inline std::atomic<void(*)(IDirect3DDevice9*)> prepareReflectionDraw{};
+    export inline std::atomic<D3DMULTISAMPLE_TYPE> reflectionSamples{ D3DMULTISAMPLE_NONE };
     constexpr uint32_t nFramePairs = 24;
     constexpr uint32_t nLoadingScreenPairs = 600;
     constexpr double fLoadingScreenMs = 1500.0;
@@ -80,6 +90,16 @@ namespace ShaderWarmUp
     std::set<std::tuple<IDirect3DVertexShader9*, IDirect3DPixelShader9*, std::vector<std::pair<D3DRENDERSTATETYPE, DWORD>>>> Known;
     std::unordered_map<uintptr_t, std::vector<Pair>> Pairs;
     std::vector<Pair> First;
+
+    // Called on the render thread while collecting the optional passes supplied by FusionFix.
+    export void QueueScreenPass(const char* name, IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps)
+    {
+        if (!vs || !ps) return;
+        First.push_back({ vs, ps, {}, name });
+        vs->AddRef();
+        ps->AddRef();
+    }
+
     const int32_t* RenderStates{};
     const DWORD* DefaultRenderStates{};
 
@@ -91,13 +111,9 @@ namespace ShaderWarmUp
     HRESULT lastError{};
     std::ofstream log;
 
-    void(__cdecl* CFont__InitPerFrame)(){};
-    void(__cdecl* CFont__SetScale)(float, float){};
-    void(__cdecl* CFont__SetColor)(uint32_t){};
-    void(__cdecl* CFont__SetOrientation)(int32_t){};
-    void(__cdecl* CFont__SetFontStyle)(int32_t){};
-    decltype(CSettings::GetFontPrintString()) CFont__PrintString{};
-    void(__cdecl* CFont__RenderFontBuffer)(){};
+    uintptr_t loadingRenderer{}, loadingRenderFunction{}, setLoadingCaption{};
+    void** loadingMenuItems{};
+    const unsigned *loadingCaptionIndex{}, *subtitleIndex{}, *menuItemCount{};
     decltype(D3DXGetShaderInputSemantics)* GetInputSemantics{};
     decltype(D3DXGetShaderOutputSemantics)* GetOutputSemantics{};
 
@@ -136,7 +152,7 @@ namespace ShaderWarmUp
         {
             return 1000.0 * static_cast<double>(ticks) / static_cast<double>(frequency.QuadPart);
         }
-        void Trace(std::string_view event, std::string_view details = {}, bool flush = false)
+        export void Trace(std::string_view event, std::string_view details = {}, bool flush = false)
         {
             if (!frequency.QuadPart) return;
             auto time = Milliseconds(Tick() - origin.QuadPart);
@@ -359,7 +375,7 @@ namespace ShaderWarmUp
             label, desc.Width, desc.Height, static_cast<int>(desc.Format), static_cast<uint32_t>(hr)), true);
     }
 
-    bool messageCapturePending{};
+
     void CaptureStartupFrame()
     {
         static bool firstMenu{}, done{};
@@ -367,10 +383,16 @@ namespace ShaderWarmUp
         if (done || Diagnostics::worldActive) { done = true; return; }
         auto device = RageDirect3DDevice9::m_pRealDevice ? *RageDirect3DDevice9::m_pRealDevice : nullptr;
         if (!device) return;
-        if (messageCapturePending)
+        if (startup == Startup::Preparing)
         {
-            messageCapturePending = false;
-            CaptureStartupSurface(device, "loading-backbuffer", true);
+            static uint64_t nextCapture{};
+            static unsigned sample{};
+            if (sample < 8 && GetTickCount64() >= nextCapture)
+            {
+                auto name = std::format("loading-backbuffer-{}", sample++);
+                CaptureStartupSurface(device, name.c_str(), true);
+                nextCapture = GetTickCount64() + 600;
+            }
         }
         if (!Diagnostics::startupReleased || !(CMenuManager::m_MenuActive && *CMenuManager::m_MenuActive)) return;
         if (!firstMenu)
@@ -548,6 +570,153 @@ namespace ShaderWarmUp
         }
     };
 
+    // Only scratch resources are bound while the driver sees each scene layout for the first time.
+    struct IntroDraws
+    {
+        template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
+        std::map<D3DFORMAT, ComPtr<IDirect3DTexture9>> Textures;
+        std::map<std::pair<DWORD, D3DFORMAT>, ComPtr<IDirect3DSurface9>> Targets;
+        std::map<const D3DVERTEXELEMENT9*, ComPtr<IDirect3DVertexDeclaration9>> Declarations;
+        std::map<UINT, ComPtr<IDirect3DVertexBuffer9>> Streams;
+        ComPtr<IDirect3DIndexBuffer9> Indices;
+        ComPtr<IDirect3DSurface9> TextureDepth;
+        ComPtr<IDirect3DSurface9> ReflectionColor;
+        ComPtr<IDirect3DSurface9> ReflectionDepth;
+
+        HRESULT BindStream(IDirect3DDevice9* device, UINT slot, UINT stride)
+        {
+            auto& buffer = Streams[stride];
+            if (!buffer)
+            {
+                auto result = device->CreateVertexBuffer(3 * stride, D3DUSAGE_WRITEONLY, 0, D3DPOOL_DEFAULT, buffer.GetAddressOf(), nullptr);
+                if (FAILED(result)) return result;
+                void* bytes = nullptr;
+                if (FAILED(result = buffer->Lock(0, 0, &bytes, 0))) { buffer.Reset(); return result; }
+                std::memset(bytes, 0, 3 * stride);
+                for (UINT i = 0; i < 3; i++)
+                {
+                    float position[] = { i == 1 ? 1.f : -1.f, i == 2 ? 1.f : -1.f, 0.5f };
+                    std::memcpy(static_cast<BYTE*>(bytes) + i * stride, position, sizeof(position));
+                }
+                if (FAILED(result = buffer->Unlock())) { buffer.Reset(); return result; }
+            }
+            auto result = device->SetStreamSourceFreq(slot, 1);
+            return FAILED(result) ? result : device->SetStreamSource(slot, buffer.Get(), 0, stride);
+        }
+
+        HRESULT BindTargets(IDirect3DDevice9* device, const IntroProfiles::TargetLayout& layout,
+            IDirect3DSurface9** colors, IDirect3DSurface9* hdr, IDirect3DSurface9* depth)
+        {
+            device->SetDepthStencilSurface(nullptr);
+            for (DWORD i = 1; i < 4; i++) device->SetRenderTarget(i, nullptr);
+            if (layout.ReflectionMSAA)
+            {
+                const auto samples = reflectionSamples.load();
+                HRESULT result = S_OK;
+                if (!ReflectionColor)
+                    result = device->CreateRenderTarget(4, 4, layout.Color[0], samples, 0, FALSE, ReflectionColor.GetAddressOf(), nullptr);
+                if (SUCCEEDED(result) && !ReflectionDepth)
+                    result = device->CreateDepthStencilSurface(4, 4, layout.Depth, samples, 0, TRUE, ReflectionDepth.GetAddressOf(), nullptr);
+                if (SUCCEEDED(result)) result = device->SetRenderTarget(0, ReflectionColor.Get());
+                if (SUCCEEDED(result)) result = device->SetDepthStencilSurface(ReflectionDepth.Get());
+                // Some devices reject the requested format and sample count for scratch targets.
+                if (result == D3DERR_NOTAVAILABLE || result == D3DERR_INVALIDCALL) return S_FALSE;
+                return result;
+            }
+            for (DWORD i = 0; i < 4 && layout.Color[i]; i++)
+            {
+                auto format = layout.Color[i];
+                IDirect3DSurface9* target = colors[i];
+                HRESULT result;
+                if (format == D3DFMT_A16B16G16R16F && (i == 0 || layout.Color[0] != format)) target = hdr;
+                else if (format != D3DFMT_A8R8G8B8)
+                {
+                    auto& surface = Targets[{ i, format }];
+                    if (!surface && FAILED(result = device->CreateRenderTarget(4, 4, format, D3DMULTISAMPLE_NONE, 0, FALSE, surface.GetAddressOf(), nullptr)))
+                        return result;
+                    target = surface.Get();
+                }
+                if (!target) return D3DERR_NOTAVAILABLE;
+                if (FAILED(result = device->SetRenderTarget(i, target))) return result;
+            }
+            if (layout.Depth == IntroProfiles::SampleableDepth)
+            {
+                if (!TextureDepth)
+                {
+                    ComPtr<IDirect3DTexture9> texture;
+                    auto result = device->CreateTexture(4, 4, 1, D3DUSAGE_DEPTHSTENCIL, layout.Depth, D3DPOOL_DEFAULT, texture.GetAddressOf(), nullptr);
+                    if (FAILED(result)) return result;
+                    if (FAILED(result = texture->GetSurfaceLevel(0, TextureDepth.GetAddressOf()))) return result;
+                }
+                depth = TextureDepth.Get();
+            }
+            return device->SetDepthStencilSurface(layout.Depth ? depth : nullptr);
+        }
+
+        HRESULT BindSample(IDirect3DDevice9* device, const IntroProfiles::Sample& sample)
+        {
+            auto& texture = Textures[sample.Format];
+            if (sample.Format && !texture)
+            {
+                const DWORD usage = sample.Format == IntroProfiles::SampleableDepth ? D3DUSAGE_DEPTHSTENCIL : 0;
+                auto result = device->CreateTexture(4, 4, 1, usage, sample.Format, D3DPOOL_DEFAULT, texture.GetAddressOf(), nullptr);
+                if (FAILED(result)) return result;
+            }
+            const auto& filter = sample.Filter;
+            device->SetSamplerState(sample.Stage, D3DSAMP_ADDRESSU, filter.U);
+            device->SetSamplerState(sample.Stage, D3DSAMP_ADDRESSV, filter.V);
+            device->SetSamplerState(sample.Stage, D3DSAMP_ADDRESSW, filter.W);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MAGFILTER, filter.Magnification);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MINFILTER, filter.Minification);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MIPFILTER, filter.Mip);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MAXANISOTROPY, filter.MaxAnisotropy);
+            device->SetSamplerState(sample.Stage, D3DSAMP_BORDERCOLOR, filter.BorderColor);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MIPMAPLODBIAS, filter.LodBias);
+            device->SetSamplerState(sample.Stage, D3DSAMP_SRGBTEXTURE, FALSE);
+            return device->SetTexture(sample.Stage, texture.Get());
+        }
+
+        HRESULT Draw(IDirect3DDevice9* device, const IntroProfiles::Profile& profile, IDirect3DSurface9** colors,
+            IDirect3DSurface9* hdr, IDirect3DSurface9* depth)
+        {
+            SavedState saved(device);
+            if (!saved.Block) return E_FAIL;
+            auto result = BindTargets(device, profile.Targets, colors, hdr, depth);
+            if (result != S_OK) return result;
+            RECT scissor{ 0, 0, 4, 4 };
+            device->SetScissorRect(&scissor);
+            for (auto [state, value] : IntroProfiles::BaseStates) device->SetRenderState(state, value);
+            for (auto [state, value] : profile.States) device->SetRenderState(state, value);
+            for (const auto& sample : profile.Samples)
+                if (FAILED(result = BindSample(device, sample))) return result;
+            auto& declaration = Declarations[profile.Layout];
+            if (!declaration && FAILED(result = device->CreateVertexDeclaration(profile.Layout, declaration.GetAddressOf()))) return result;
+            if (FAILED(result = device->SetVertexDeclaration(declaration.Get()))) return result;
+            if (FAILED(result = BindStream(device, 0, profile.Stride))) return result;
+            if (profile.Layout == IntroProfiles::BlendShape && FAILED(result = BindStream(device, 1, 48))) return result;
+            if (profile.Layout == IntroProfiles::ScreenPositionT)
+            {
+                const float vertices[][6] = { { 0, 0, 0, 1, 0, 0 }, { 4, 0, 0, 1, 1, 0 }, { 0, 4, 0, 1, 0, 1 } };
+                result = device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+                return FAILED(result) ? result : device->DrawPrimitiveUP(profile.Topology, 1, vertices, sizeof(vertices[0]));
+            }
+            if (!profile.Indexed) return device->DrawPrimitive(profile.Topology, 0, 1);
+            if (!Indices)
+            {
+                result = device->CreateIndexBuffer(3 * sizeof(WORD), D3DUSAGE_WRITEONLY, D3DFMT_INDEX16, D3DPOOL_DEFAULT, Indices.GetAddressOf(), nullptr);
+                if (FAILED(result)) return result;
+                void* bytes = nullptr;
+                if (FAILED(result = Indices->Lock(0, 0, &bytes, 0))) { Indices.Reset(); return result; }
+                constexpr WORD triangle[] = { 0, 1, 2 };
+                std::memcpy(bytes, triangle, sizeof(triangle));
+                if (FAILED(result = Indices->Unlock())) { Indices.Reset(); return result; }
+            }
+            if (FAILED(result = device->SetIndices(Indices.Get()))) return result;
+            return device->DrawIndexedPrimitive(profile.Topology, 0, 0, 3, 0, 1);
+        }
+    };
+
+
     // A declaration matching every declared vertex input, rather than the loading screen's XYZ declaration.
     HRESULT DrawPair(IDirect3DDevice9* device, const Pair& pair, IDirect3DSurface9** targets, IDirect3DSurface9* hdr)
     {
@@ -676,9 +845,42 @@ namespace ShaderWarmUp
             device->SetVertexShaderConstantF(0, constants.data(), 256);
             device->SetPixelShaderConstantF(0, constants.data(), 224);
             Pair pair;
+            IntroDraws introDraws;
             for (uint32_t i = 0; (firstGame || i < nFramePairs) && Next(pair); i++)
             {
-                auto draw = DrawPair(device, pair, targets, hdr);
+                auto pass = std::string_view(pair.Name);
+                pass.remove_prefix(pass.find_last_of('/') + 1);
+                // The post-FX hook reuses this vertex shader. The shared effect can be loaded twice.
+                if (startup == Startup::Preparing && pass == "rage_postfx.fxc:GTACompositePostFx:27")
+                {
+                    if (auto prepare = preparePostFxDraws.exchange(nullptr)) prepare(device, pair.pVertexShader);
+                    if (auto prepare = prepareReflectionDraw.exchange(nullptr)) prepare(device);
+                }
+                HRESULT draw;
+                if (pass.starts_with("FusionFix.") || (startup == Startup::Preparing &&
+                    !std::binary_search(std::begin(IntroProfiles::GenericPasses), std::end(IntroProfiles::GenericPasses), pass)))
+                {
+                    draw = device->SetVertexShader(pair.pVertexShader);
+                    if (SUCCEEDED(draw)) draw = device->SetPixelShader(pair.pPixelShader);
+                }
+                else draw = DrawPair(device, pair, targets, hdr);
+                if (SUCCEEDED(draw))
+                {
+                    for (const auto& profile : IntroProfiles::Draws)
+                    {
+                        if (profile.Pass != pass) continue;
+                        if (profile.Targets.ReflectionMSAA && reflectionSamples.load() == D3DMULTISAMPLE_NONE) continue;
+                        auto variant = introDraws.Draw(device, profile, targets, hdr, depth);
+                        if (variant == S_FALSE)
+                        {
+                            Diagnostics::Trace("intro_variant_skipped", std::format("pass={} reason=unsupported-targets", pass));
+                            continue;
+                        }
+                        if (SUCCEEDED(variant)) succeeded++;
+                        else { failed++; lastError = variant; }
+                        Diagnostics::Trace("intro_variant", std::format("pass={} hr={:08X}", pass, static_cast<uint32_t>(variant)));
+                    }
+                }
                 submitted++;
                 if (FAILED(draw))
                 {
@@ -704,8 +906,79 @@ namespace ShaderWarmUp
         return result;
     }
 
+#include "probe.inc"
+#include "runtime.inc"
+    namespace Cadence
+    {
+        struct Event { int64_t qpc; uint32_t tid; uint16_t id, phase; };
+        static_assert(sizeof(Event) == 16);
+        Event events[1u << 19];
+        std::mutex lock;
+        unsigned count{};
+        uint64_t stopAt{};
+        bool saved{};
+        IDirect3DSwapChain9* gameChain{}; SafetyHookInline endHook, presentHook;
+        void Mark(uint16_t id)
+        {
+            auto phase = startup.load();
+            if (phase == Startup::Waiting || (id != 2 && id != 20)) return;
+            std::lock_guard guard(lock);
+            if (saved) return;
+            const auto now = Diagnostics::Tick();
+            if (phase == Startup::Complete && !stopAt) stopAt = now + 12 * Diagnostics::frequency.QuadPart;
+            if (count == std::size(events) || (stopAt && now >= stopAt))
+            {
+                saved = true;
+                wchar_t folder[MAX_PATH]{};
+                if (GetEnvironmentVariableW(L"IV_DRIVE_OUTPUT", folder, MAX_PATH))
+                {
+                    std::ofstream file(std::filesystem::path(folder) / "cadence.bin", std::ios::binary);
+                    file.write(reinterpret_cast<const char*>(events), count * sizeof(Event));
+                }
+                return;
+            }
+            events[count++] = {static_cast<int64_t>(now), GetCurrentThreadId(), id, static_cast<uint16_t>(phase)};
+        }
+        HRESULT WINAPI End(IDirect3DDevice9* dev)
+        {
+            if(dev!=Probe::main)return endHook.unsafe_stdcall<HRESULT>(dev); Mark(13); auto hr = endHook.unsafe_stdcall<HRESULT>(dev); Mark(14); return hr;
+        }
+        HRESULT WINAPI Present(IDirect3DDevice9* dev,const RECT* src,const RECT* dst,HWND wnd,const RGNDATA* dirty)
+        {
+            Mark(15); auto hr = presentHook.stdcall<HRESULT>(dev,src,dst,wnd,dirty); Mark(16); return hr;
+        }
+        SafetyHookInline swapHook, exHook, beginHook, getDataHook;
+        HRESULT WINAPI SwapPresent(IDirect3DSwapChain9* chain, const RECT* src, const RECT* dst, HWND wnd, const RGNDATA* dirty,DWORD flags)
+        { if(chain!=gameChain)return swapHook.unsafe_stdcall<HRESULT>(chain,src,dst,wnd,dirty,flags); Caption::NativeColor(); Mark(19); auto hr=swapHook.unsafe_stdcall<HRESULT>(chain,src,dst,wnd,dirty,flags); Mark(20); Caption::FrontColor(); return hr; }
+        HRESULT WINAPI ExPresent(IDirect3DDevice9Ex* dev, const RECT* src, const RECT* dst, HWND wnd, const RGNDATA* dirty,DWORD flags)
+        { Mark(21); auto hr=exHook.stdcall<HRESULT>(dev,src,dst,wnd,dirty,flags); Mark(22); return hr; }
+        HRESULT WINAPI Begin(IDirect3DDevice9* dev)
+        { Mark(23); auto hr=beginHook.stdcall<HRESULT>(dev); Mark(24); return hr; }
+        HRESULT WINAPI GetData(IDirect3DQuery9* query,void* data,DWORD len,DWORD flags)
+        {
+            if (startup.load()!=Startup::Preparing) return getDataHook.stdcall<HRESULT>(query,data,len,flags);
+            Mark(25); auto hr=getDataHook.stdcall<HRESULT>(query,data,len,flags); Mark(26); return hr;
+        }
+        void Bind(IDirect3DDevice9* dev){
+            static bool installed{};
+            if(installed)return;
+            installed=true;
+            Caption::Bind(dev);
+            IDirect3DSwapChain9* chain{};
+            auto methods=*reinterpret_cast<void***>(dev);
+            if(SUCCEEDED(dev->GetSwapChain(0,&chain))){
+                gameChain=chain;
+                swapHook=safetyhook::create_inline((*reinterpret_cast<void***>(chain))[3], SwapPresent);
+                chain->Release();
+            }
+            endHook=safetyhook::create_inline(methods[42],End);
+            Diagnostics::Trace("cadence_methods",std::format("end={} swap={} hz={}",bool(endHook),bool(swapHook),Diagnostics::frequency.QuadPart),true);
+        }
+        struct ExitDraw { ~ExitDraw(){ Mark(10); } };
+    }
     void Finish(const char* reason)
     {
+        Caption::Stop();
         if (completion) { completion->Release(); completion = nullptr; }
         Diagnostics::Trace("startup_finished", std::format("reason={} elapsed_ms={} last_error={:08X}", reason,
             GetTickCount64() - started, static_cast<uint32_t>(lastError)), true);
@@ -713,30 +986,30 @@ namespace ShaderWarmUp
         startup = Startup::Complete;
     }
 
-    void DrawMessage(SafetyHookContext&)
+    void DrawPreparationScreen(SafetyHookContext& regs)
     {
-        if (startup != Startup::Preparing || !rage::pCurrentViewport || !rage::GetCurrentViewport())
-            return;
-        auto device = RageDirect3DDevice9::m_pRealDevice ? *RageDirect3DDevice9::m_pRealDevice : nullptr;
-        if (!device) return;
-        device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(0, 0, 0), 1.0f, 0);
-        CFont__InitPerFrame();
-        CFont__SetFontStyle(0);
-        CFont__SetScale(0.3f, 0.4f);
-        CFont__SetColor(0xFFAAAAAA);
-        CFont__SetOrientation(2);
-        CFont__PrintString(0.96f, 0.91f, L"COMPILING SHADERS...", -1, -1);
-        CFont__RenderFontBuffer();
-        static bool drawn = false;
-        if (!drawn)
+        Cadence::Mark(1);
+        if (startup == Startup::Preparing && *loadingCaptionIndex < *menuItemCount && *subtitleIndex < *menuItemCount &&
+            loadingMenuItems[*loadingCaptionIndex] && loadingMenuItems[*subtitleIndex])
         {
-            Diagnostics::Trace("startup_message_submitted", "pass=CLoadingScreens::Render", true);
-            drawn = true;
-            if (Diagnostics::captureStartupFrames)
-            {
-                CaptureStartupSurface(device, "loading-target", false);
-                messageCapturePending = true;
-            }
+            // Both callbacks own BeginRender/EndRender. Enter the native loading renderer before either begins.
+            regs.ecx = loadingRenderer;
+            regs.eip = loadingRenderFunction;
+        }
+    }
+
+    void SetPreparationCaption(SafetyHookContext& regs)
+    {
+        Cadence::Mark(2); if(startup==Startup::Preparing)Caption::CaptionFrame();
+        if (startup != Startup::Preparing) return;
+        // LoadingRenderFunction already saved the menu item's previous text. Join its normal assignment path.
+        regs.eax = reinterpret_cast<uintptr_t>(L"Precompiling Shaders...");
+        regs.eip = setLoadingCaption;
+        static bool logged{};
+        if (!logged)
+        {
+            Diagnostics::Trace("startup_message_submitted", "pass=CRenderThreadInterface::LoadingRenderFunction", true);
+            logged = true;
         }
     }
 
@@ -748,10 +1021,13 @@ namespace ShaderWarmUp
     {
         auto device = RageDirect3DDevice9::m_pRealDevice ? *RageDirect3DDevice9::m_pRealDevice : nullptr;
         if (!device) return;
+        Cadence::Bind(device);
+        Cadence::Mark(3); Cadence::ExitDraw leave;
         LARGE_INTEGER now{}, frequency{};
         QueryPerformanceCounter(&now);
         QueryPerformanceFrequency(&frequency);
         auto loading = (CMenuManager::bLoadscreenShown && *CMenuManager::bLoadscreenShown) || bLoadingShown;
+        Cadence::Mark(4);
         Diagnostics::ObserveFrame(device, loading, CMenuManager::m_MenuActive && *CMenuManager::m_MenuActive);
         if (loading && !bLoading)
         {
@@ -765,16 +1041,25 @@ namespace ShaderWarmUp
         bLoading = loading;
         nLastFrame = now.QuadPart;
         bDrewLastFrame = false;
-        Collect();
+        Cadence::Mark(5); Collect(); Cadence::Mark(6);
         if (startup == Startup::Waiting) return;
 
-        if (startup == Startup::Preparing)
+        static const bool usePrimary=true;
+        if (startup == Startup::Preparing && usePrimary)
         {
             if (!started)
             {
                 started = GetTickCount64();
                 Diagnostics::Counters("startup_prepare_begin");
+                if (auto prepare = prepareAmbientOcclusion.load())
+                {
+                    const auto tick = Diagnostics::Tick();
+                    const auto hr = prepare();
+                    Diagnostics::Trace("ao_compile", std::format("hr={:08X} ms={:.2f}", static_cast<uint32_t>(hr),
+                        Diagnostics::Milliseconds(Diagnostics::Tick() - tick)));
+                }
             }
+            if(!Caption::Ready(device))return;
             if (GetTickCount64() - started > 120000) { Finish("aborted-timeout"); return; }
             if (completion)
             {
@@ -792,7 +1077,9 @@ namespace ShaderWarmUp
             auto before = submitted;
             auto batchTick = Diagnostics::Tick();
             // Yield to the loading loop between passes when a cold driver takes longer to compile them.
+            Cadence::Mark(7);
             auto result = Batch(device, false, std::chrono::steady_clock::now() + std::chrono::milliseconds(4));
+            Cadence::Mark(8);
             Diagnostics::Trace("warmup_batch", std::format("phase=startup passes={} cpu_ms={:.3f}", submitted - before,
                 Diagnostics::Milliseconds(Diagnostics::Tick() - batchTick)));
             Diagnostics::PollFence(device);
@@ -807,24 +1094,17 @@ namespace ShaderWarmUp
             return;
         }
 
-        if (!loading || LoadingScreenWork::nResourcesLoaded - nLoadedBefore < LoadingScreenWork::nGameResources)
-            return;
-        if (!bFirstGame && (nTicksLeft <= 0 || !nPairsLeft)) return;
-        if (First.empty() && Pairs.empty()) return;
-        auto before = submitted;
-        auto batchTick = Diagnostics::Tick();
-        auto result = Batch(device, bFirstGame);
-        Diagnostics::Trace("warmup_batch", std::format("phase=loading passes={} cpu_ms={:.3f}", submitted - before,
-            Diagnostics::Milliseconds(Diagnostics::Tick() - batchTick)));
-        Diagnostics::PollFence(device);
-        if (FAILED(result)) lastError = result;
-        nPairsLeft -= static_cast<uint32_t>(std::min<uint64_t>(nPairsLeft, submitted - before));
-        bDrewLastFrame = submitted != before;
+        if(startup==Startup::Preparing){
+            if(!started)started=GetTickCount64();
+            if(Probe::Step(device))Finish(Probe::job.hr==S_OK?"complete":"worker-error");
+            
+        }
     }
 
     void Install()
     {
         Diagnostics::Init();
+        Probe::Early();
         auto effect = hook::pattern("81 EC 04 01 00 00 53 55 56 57 8B F9 E8 ? ? ? ? 8B 9C 24 18 01 00 00 85 DB 0F 84");
         auto shader = hook::pattern("81 EC 04 04 00 00 53 56 57 8B F1 E8 ? ? ? ? 8B 9C 24 14 04 00 00 53 8D 4E 14 C7 06");
         if (effect.size() != 1 || shader.size() != 1) return; // Complete Edition; legacy warm-up is unchanged.
@@ -849,26 +1129,29 @@ namespace ShaderWarmUp
         SettingsReader reader;
         startupEnabled = reader.ReadInteger("MAIN", "ShaderPrecompile", 1) != 0;
         auto wait = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ? 80 3D");
-        auto font = hook::pattern("83 EC 08 C7 44 24 04 00 00 80 3F C7 04 24 00 00 80 3F E8 ? ? ? ? 68 FF FF FF 00 E8 ? ? ? ? 6A 01 E8");
-        auto style = hook::pattern("53 56 E8 ? ? ? ? 8B 5C 24 0C 53 8D 34 C0 E8 ? ? ? ? 88 04 F5 ? ? ? ? 8D 43 FC");
-        CFont__PrintString = CSettings::GetFontPrintString();
-        auto buffer = hook::pattern("56 57 E8 ? ? ? ? 8B F0 8B CE 8B 14 B5 ? ? ? ? C1 E1 0B 8D B9 ? ? ? ? 3B D7");
-        auto releaseViewport = hook::pattern("6A 01 6A 00 E8 ? ? ? ? 83 C4 08 E8 ? ? ? ? 5F 5E 5D 5B 8B E5 5D C3");
-        if (font.size() == 1 && style.size() == 1 && CFont__PrintString && buffer.size() == 1)
+        auto renderer = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D 44 24 1C 50 8D 86 E0 0F 00 00");
+        auto artwork = hook::pattern("55 8B EC 83 E4 F8 83 EC 20 80 3D ? ? ? ? 00 53 55 56 57 0F 84");
+        auto saveCaption = hook::pattern("A1 ? ? ? ? 6A FF 8B 04 85 ? ? ? ? 83 C0 6C 50 8D 84 24 ? ? ? ? 50 89 5C 24 ? E8");
+        auto selectCaption = hook::pattern("84 DB 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77");
+        auto assignCaption = hook::pattern("83 C4 08 8D 84 24 ? ? ? ? 8B 0D ? ? ? ? 50 8B 0C 8D ? ? ? ? E8 ? ? ? ? 8B 0D");
+        auto subtitle = hook::pattern("8B 0D ? ? ? ? 55 8B 0C 8D ? ? ? ? 6A 01 6A 00 E8");
+        auto menuItem = hook::pattern("A1 ? ? ? ? 8B 0C 85 ? ? ? ? 85 C9 75 ? 68 1C 05 00 00");
+        static SafetyHookMid artworkHook, captionHook;
+        if (startupEnabled && renderer.size() == 1 && artwork.size() == 1 && saveCaption.size() == 1 &&
+            selectCaption.size() == 1 && assignCaption.size() == 1 && subtitle.size() == 1 && menuItem.size() == 1)
         {
-            CFont__InitPerFrame = reinterpret_cast<decltype(CFont__InitPerFrame)>(font.get_first());
-            CFont__SetScale = reinterpret_cast<decltype(CFont__SetScale)>(injector::GetBranchDestination(font.get_first(18)).as_int());
-            CFont__SetColor = reinterpret_cast<decltype(CFont__SetColor)>(injector::GetBranchDestination(font.get_first(28)).as_int());
-            CFont__SetOrientation = reinterpret_cast<decltype(CFont__SetOrientation)>(injector::GetBranchDestination(font.get_first(35)).as_int());
-            CFont__SetFontStyle = reinterpret_cast<decltype(CFont__SetFontStyle)>(style.get_first());
-            CFont__RenderFontBuffer = reinterpret_cast<decltype(CFont__RenderFontBuffer)>(buffer.get_first());
+            // SetLoadingRenderFunction registers this bound member function with the render thread.
+            loadingRenderer = *renderer.get_first<uintptr_t>(10);
+            loadingRenderFunction = *renderer.get_first<uintptr_t>(22);
+            loadingMenuItems = *saveCaption.get_first<void**>(10);
+            subtitleIndex = *subtitle.get_first<const unsigned*>(2);
+            menuItemCount = *menuItem.get_first<const unsigned*>(1);
+            loadingCaptionIndex = *saveCaption.get_first<const unsigned*>(1);
+            setLoadingCaption = reinterpret_cast<uintptr_t>(assignCaption.get_first(10));
+            captionHook = safetyhook::create_mid(selectCaption.get_first(), SetPreparationCaption);
+            if (captionHook) artworkHook = safetyhook::create_mid(artwork.get_first(), DrawPreparationScreen);
         }
-        else startupEnabled = false;
-        // CLoadingScreens::Render releases its viewport before EndRender. CFont still needs its window here.
-        static SafetyHookMid messageHook;
-        if (startupEnabled && releaseViewport.size() == 1 && rage::pCurrentViewport)
-            messageHook = safetyhook::create_mid(releaseViewport.get_first(), DrawMessage);
-        if (!messageHook) startupEnabled = false;
+        if (!artworkHook || !captionHook) startupEnabled = false;
         if (wait.size() == 1)
         {
             // CApp::UpdateLoop: retain the post-logo wait while the render thread finishes the shared library.
@@ -890,9 +1173,10 @@ namespace ShaderWarmUp
         }
         else startupEnabled = false;
         if (!startupEnabled) startup = Startup::Complete;
-        Diagnostics::Trace("installed", std::format("startup={} wait={} font={} style={} print={} buffer={} message_hook={} print_source=settings profiles=representative layout=FLOAT4",
-            startupEnabled, wait.size(), font.size(), style.size(), int(CFont__PrintString != nullptr), buffer.size(), bool(messageHook)), true);
+        Diagnostics::Trace("installed", std::format("startup={} wait={} artwork_hook={} caption_hook={} profiles=representative layout=FLOAT4",
+            startupEnabled, wait.size(), bool(artworkHook), bool(captionHook)), true);
         FusionFix::onEndScene() += Draw;
+        FusionFix::onAfterEndScene() += [](){ Cadence::Mark(12); };
         if (Diagnostics::captureStartupFrames)
             FusionFix::onAfterEndScene() += CaptureStartupFrame;
         FusionFix::onBeforeReset() += []()
@@ -1535,3 +1819,4 @@ public:
         };
     };
 } Shaders;
+

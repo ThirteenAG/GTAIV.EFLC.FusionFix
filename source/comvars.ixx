@@ -1,6 +1,7 @@
 module;
 
 #include <common.hxx>
+#include <mutex>
 #include <D3D9Types.h>
 
 export module comvars;
@@ -1755,6 +1756,7 @@ export namespace rage
         }
 
         static inline std::unordered_map<std::string, grcTexturePC*> TextureCache;
+        static inline std::mutex rtCacheLock;
         static inline std::unordered_map<std::string, grcRenderTargetPC*> RTCache;
         static inline SafetyHookInline shCreateTexture{};
         static grcTexturePC* __fastcall CreateTexture(grcTextureFactoryPC* _this, void* edx, const char* name, void* a3)
@@ -1801,6 +1803,7 @@ export namespace rage
 
             auto ret = shCreateRT.stdcall<grcRenderTargetPC*>(name, a2, width, height, bitsPerPixel, desc);
 
+            std::lock_guard guard(rtCacheLock);
             RTCache[name] = ret;
             return ret;
         }
@@ -1814,6 +1817,7 @@ export namespace rage
 
         static grcRenderTargetPC* GetRTByName(const char* name)
         {
+            std::lock_guard guard(rtCacheLock);
             if (RTCache.contains(name))
                 return RTCache[name];
             return nullptr;
@@ -1831,6 +1835,7 @@ export namespace rage
 
         static grcRenderTargetPC* FindRTByRawPointer(IDirect3DTexture9* ptr)
         {
+            std::lock_guard guard(rtCacheLock);
             for (auto& [name, rt] : RTCache)
             {
                 if (rt->mD3DTexture == ptr)

@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <d3dx9tex.h>
+#include <wrl/client.h>
 #include <automation/asi_automation_frames.h>
 
 export module postfx;
@@ -69,6 +70,7 @@ class PostFxResource
 public:
 
     ID3DXEffect* AOEffect = nullptr;
+    Microsoft::WRL::ComPtr<ID3DXBuffer> compiledAO;
 
     // --------- load --------- 
     IDirect3DTexture9* SMAA_areaTex = nullptr; // loaded from file
@@ -233,33 +235,136 @@ public:
         D3DXHANDLE iPreviousMip;
     } AOEffectHandles = {};
 
+    HRESULT withAODefines(auto&& create) const
+    {
+        const auto samples = std::to_string(nAmbientOcclusionSamples);
+        const auto logOffset = std::to_string(nAmbientOcclusionLogMaxOffset);
+        const auto mipLevel = std::to_string(nAmbientOcclusionMaxMipLevel);
+        const auto farClip = std::to_string(fAmbientOcclusionFarClip);
+        const D3DXMACRO defines[] = {
+            { "NUM_SAMPLES", samples.c_str() }, { "LOG_MAX_OFFSET", logOffset.c_str() },
+            { "MAX_MIP_LEVEL", mipLevel.c_str() }, { "FAR_CLIP", farClip.c_str() }, {}
+        };
+        return create(defines);
+    }
+
+    HRESULT compileAO(HMODULE hm)
+    {
+        // Only the effect bytecode is device independent. Create the effect at the first post-FX draw.
+        return withAODefines([&](const D3DXMACRO* defines) {
+            Microsoft::WRL::ComPtr<ID3DXEffectCompiler> compiler;
+            auto hr = D3DXCreateEffectCompilerFromResourceW(hm, MAKEINTRESOURCEW(IDR_AO_FX), defines,
+                nullptr, 0, compiler.GetAddressOf(), nullptr);
+            return FAILED(hr) ? hr : compiler->CompileEffect(0, compiledAO.ReleaseAndGetAddressOf(), nullptr);
+        });
+    }
+
+    static bool loadCompiledShader(LPDIRECT3DDEVICE9 pDevice, HMODULE hm, int resourceID, auto& shader)
+    {
+        HRSRC hRes = FindResourceW(hm, MAKEINTRESOURCEW(resourceID), RT_RCDATA);
+        if (!hRes) return false;
+        HGLOBAL hGlob = LoadResource(hm, hRes);
+        if (!hGlob) return false;
+        void* buffer = LockResource(hGlob);
+        if (!buffer) return false;
+        using ShaderType = std::remove_reference_t<decltype(shader)>;
+        if constexpr (std::is_same_v<ShaderType, IDirect3DPixelShader9*>)
+        {
+            return pDevice->CreatePixelShader((DWORD*)buffer, &shader) == S_OK && shader;
+        }
+        else if constexpr (std::is_same_v<ShaderType, IDirect3DVertexShader9*>)
+        {
+            return pDevice->CreateVertexShader((DWORD*)buffer, &shader) == S_OK && shader;
+        }
+        return false;
+    }
+
+    void loadScreenPassShaders(LPDIRECT3DDEVICE9 pDevice, HMODULE hm)
+    {
+        ID3DXBuffer* bf1 = nullptr;
+        ID3DXBuffer* bf2 = nullptr;
+        ID3DXConstantTable* ppConstantTable = nullptr;
+
+        if (!stipple_filter_ps)
+        {
+            if (D3DXAssembleShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_stipple_filter_ps), NULL, NULL, 0, &bf1, &bf2) == S_OK)
+            {
+                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &stipple_filter_ps) != S_OK || !stipple_filter_ps)
+                    SAFE_RELEASE(stipple_filter_ps);
+                SAFE_RELEASE(bf1);
+                SAFE_RELEASE(bf2);
+            }
+        }
+
+        //hlsl
+        if (!SSDraw_PS)
+        {
+            if (D3DXCompileShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_SunShafts_PS), NULL, NULL, "SSDraw", "ps_3_0", 0, &bf1, &bf2, &ppConstantTable) == S_OK)
+            {
+                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &SSDraw_PS) != S_OK || !SSDraw_PS)
+                    SAFE_RELEASE(SSDraw_PS);
+            }
+            else
+            {
+                loadCompiledShader(pDevice, hm, IDR_SSDraw_PS_compiled, SSDraw_PS);
+            }
+            SAFE_RELEASE(bf1);
+            SAFE_RELEASE(bf2);
+            SAFE_RELEASE(ppConstantTable);
+        }
+
+        if (!SSPrepass_PS)
+        {
+            if (D3DXCompileShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_SunShafts_PS), NULL, NULL, "SSPrepass", "ps_3_0", 0, &bf1, &bf2, &ppConstantTable) == S_OK)
+            {
+                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &SSPrepass_PS) != S_OK || !SSPrepass_PS)
+                    SAFE_RELEASE(SSPrepass_PS);
+            }
+            else
+            {
+                loadCompiledShader(pDevice, hm, IDR_SSPrepass_PS_compiled, SSPrepass_PS);
+            }
+            SAFE_RELEASE(bf1);
+            SAFE_RELEASE(bf2);
+            SAFE_RELEASE(ppConstantTable);
+        }
+
+        if (!SSAdd_PS)
+        {
+            if (D3DXCompileShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_SunShafts_PS), NULL, NULL, "SSAdd", "ps_3_0", 0, &bf1, &bf2, &ppConstantTable) == S_OK)
+            {
+                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &SSAdd_PS) != S_OK || !SSAdd_PS)
+                    SAFE_RELEASE(SSAdd_PS);
+            }
+            else
+            {
+                loadCompiledShader(pDevice, hm, IDR_SSAdd_PS_compiled, SSAdd_PS);
+            }
+            SAFE_RELEASE(bf1);
+            SAFE_RELEASE(bf2);
+            SAFE_RELEASE(ppConstantTable);
+        }
+
+        if (!Blit_PS)
+        {
+            if (D3DXAssembleShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_Blit_PS), NULL, NULL, 0, &bf1, &bf2) == S_OK)
+            {
+                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &Blit_PS) != S_OK || !Blit_PS)
+                    SAFE_RELEASE(Blit_PS);
+                SAFE_RELEASE(bf1);
+                SAFE_RELEASE(bf2);
+            }
+        }
+
+    }
+
     bool loadShaders(LPDIRECT3DDEVICE9 pDevice, HMODULE hm)
     {
         ID3DXBuffer* bf1 = nullptr;
         ID3DXBuffer* bf2 = nullptr;
         ID3DXConstantTable* ppConstantTable = nullptr;
 
-        // Lambda helper to load compiled shader bytecode from resource
-        auto loadCompiledShader = [&](int resourceID, auto& shader) -> bool
-        {
-            HRSRC hRes = FindResourceW(hm, MAKEINTRESOURCEW(resourceID), RT_RCDATA);
-            if (!hRes) return false;
-            HGLOBAL hGlob = LoadResource(hm, hRes);
-            if (!hGlob) return false;
-            void* buffer = LockResource(hGlob);
-            if (!buffer) return false;
-            using ShaderType = std::remove_reference_t<decltype(shader)>;
-            if constexpr (std::is_same_v<ShaderType, IDirect3DPixelShader9*>)
-            {
-                return pDevice->CreatePixelShader((DWORD*)buffer, &shader) == S_OK && shader;
-            }
-            else if constexpr (std::is_same_v<ShaderType, IDirect3DVertexShader9*>)
-            {
-                return pDevice->CreateVertexShader((DWORD*)buffer, &shader) == S_OK && shader;
-            }
-            return false;
-        };
-
+        loadScreenPassShaders(pDevice, hm);
         //asm
         if (!dof_blur_ps)
         {
@@ -294,66 +399,6 @@ public:
             }
         }
 
-        if (!stipple_filter_ps)
-        {
-            if (D3DXAssembleShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_stipple_filter_ps), NULL, NULL, 0, &bf1, &bf2) == S_OK)
-            {
-                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &stipple_filter_ps) != S_OK || !stipple_filter_ps)
-                    SAFE_RELEASE(stipple_filter_ps);
-                SAFE_RELEASE(bf1);
-                SAFE_RELEASE(bf2);
-            }
-        }
-
-        //hlsl
-        if (!SSDraw_PS)
-        {
-            if (D3DXCompileShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_SunShafts_PS), NULL, NULL, "SSDraw", "ps_3_0", 0, &bf1, &bf2, &ppConstantTable) == S_OK)
-            {
-                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &SSDraw_PS) != S_OK || !SSDraw_PS)
-                    SAFE_RELEASE(SSDraw_PS);
-            }
-            else
-            {
-                loadCompiledShader(IDR_SSDraw_PS_compiled, SSDraw_PS);
-            }
-            SAFE_RELEASE(bf1);
-            SAFE_RELEASE(bf2);
-            SAFE_RELEASE(ppConstantTable);
-        }
-
-        if (!SSPrepass_PS)
-        {
-            if (D3DXCompileShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_SunShafts_PS), NULL, NULL, "SSPrepass", "ps_3_0", 0, &bf1, &bf2, &ppConstantTable) == S_OK)
-            {
-                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &SSPrepass_PS) != S_OK || !SSPrepass_PS)
-                    SAFE_RELEASE(SSPrepass_PS);
-            }
-            else
-            {
-                loadCompiledShader(IDR_SSPrepass_PS_compiled, SSPrepass_PS);
-            }
-            SAFE_RELEASE(bf1);
-            SAFE_RELEASE(bf2);
-            SAFE_RELEASE(ppConstantTable);
-        }
-
-        if (!SSAdd_PS)
-        {
-            if (D3DXCompileShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_SunShafts_PS), NULL, NULL, "SSAdd", "ps_3_0", 0, &bf1, &bf2, &ppConstantTable) == S_OK)
-            {
-                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &SSAdd_PS) != S_OK || !SSAdd_PS)
-                    SAFE_RELEASE(SSAdd_PS);
-            }
-            else
-            {
-                loadCompiledShader(IDR_SSAdd_PS_compiled, SSAdd_PS);
-            }
-            SAFE_RELEASE(bf1);
-            SAFE_RELEASE(bf2);
-            SAFE_RELEASE(ppConstantTable);
-        }
-
         if (!FxaaPS)
         {
             if (D3DXCompileShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_FXAA), NULL, NULL, "ApplyFXAA", "ps_3_0", 0, &bf1, &bf2, &ppConstantTable) == S_OK)
@@ -363,7 +408,7 @@ public:
             }
             else
             {
-                loadCompiledShader(IDR_FxaaPS_compiled, FxaaPS);
+                loadCompiledShader(pDevice, hm, IDR_FxaaPS_compiled, FxaaPS);
             }
             SAFE_RELEASE(bf1);
             SAFE_RELEASE(bf2);
@@ -379,7 +424,7 @@ public:
             }
             else
             {
-                loadCompiledShader(IDR_SMAA_EdgeDetection_compiled, SMAA_EdgeDetection);
+                loadCompiledShader(pDevice, hm, IDR_SMAA_EdgeDetection_compiled, SMAA_EdgeDetection);
             }
             SAFE_RELEASE(bf1);
             SAFE_RELEASE(bf2);
@@ -395,7 +440,7 @@ public:
             }
             else
             {
-                loadCompiledShader(IDR_SMAA_BlendingWeightsCalculation_compiled, SMAA_BlendingWeightsCalculation);
+                loadCompiledShader(pDevice, hm, IDR_SMAA_BlendingWeightsCalculation_compiled, SMAA_BlendingWeightsCalculation);
             }
             SAFE_RELEASE(bf1);
             SAFE_RELEASE(bf2);
@@ -411,7 +456,7 @@ public:
             }
             else
             {
-                loadCompiledShader(IDR_SMAA_NeighborhoodBlending_compiled, SMAA_NeighborhoodBlending);
+                loadCompiledShader(pDevice, hm, IDR_SMAA_NeighborhoodBlending_compiled, SMAA_NeighborhoodBlending);
             }
             SAFE_RELEASE(bf1);
             SAFE_RELEASE(bf2);
@@ -427,7 +472,7 @@ public:
             }
             else
             {
-                loadCompiledShader(IDR_SMAA_EdgeDetectionVS_compiled, SMAA_EdgeDetectionVS);
+                loadCompiledShader(pDevice, hm, IDR_SMAA_EdgeDetectionVS_compiled, SMAA_EdgeDetectionVS);
             }
             SAFE_RELEASE(bf1);
             SAFE_RELEASE(bf2);
@@ -443,7 +488,7 @@ public:
             }
             else
             {
-                loadCompiledShader(IDR_SMAA_BlendingWeightsCalculationVS_compiled, SMAA_BlendingWeightsCalculationVS);
+                loadCompiledShader(pDevice, hm, IDR_SMAA_BlendingWeightsCalculationVS_compiled, SMAA_BlendingWeightsCalculationVS);
             }
             SAFE_RELEASE(bf1);
             SAFE_RELEASE(bf2);
@@ -459,40 +504,30 @@ public:
             }
             else
             {
-                loadCompiledShader(IDR_SMAA_NeighborhoodBlendingVS_compiled, SMAA_NeighborhoodBlendingVS);
+                loadCompiledShader(pDevice, hm, IDR_SMAA_NeighborhoodBlendingVS_compiled, SMAA_NeighborhoodBlendingVS);
             }
             SAFE_RELEASE(bf1);
             SAFE_RELEASE(bf2);
             SAFE_RELEASE(ppConstantTable);
         }
 
-        if (!Blit_PS)
-        {
-            if (D3DXAssembleShaderFromResourceW(hm, MAKEINTRESOURCEW(IDR_Blit_PS), NULL, NULL, 0, &bf1, &bf2) == S_OK)
-            {
-                if (pDevice->CreatePixelShader((DWORD*)bf1->GetBufferPointer(), &Blit_PS) != S_OK || !Blit_PS)
-                    SAFE_RELEASE(Blit_PS);
-                SAFE_RELEASE(bf1);
-                SAFE_RELEASE(bf2);
-            }
-        }
-
         if (!AOEffect)
         {
-            ID3DXBuffer* errors = nullptr;
-            static std::string sampleCount = std::to_string(nAmbientOcclusionSamples);
-            static std::string logMaxOffset = std::to_string(nAmbientOcclusionLogMaxOffset);
-            static std::string maxMipLevel = std::to_string(nAmbientOcclusionMaxMipLevel);
-            static std::string farClip = std::to_string(fAmbientOcclusionFarClip);
-            D3DXMACRO defines[] = {
-                {"NUM_SAMPLES", sampleCount.c_str()},
-                {"LOG_MAX_OFFSET", logMaxOffset.c_str()},
-                {"MAX_MIP_LEVEL", maxMipLevel.c_str()},
-                {"FAR_CLIP", farClip.c_str()},
-                {} // last must be empty
-            };
-            if (D3DXCreateEffectFromResourceW(rage::grcDevice::GetD3DDevice(),
-                hm, MAKEINTRESOURCEW(IDR_AO_FX), defines, nullptr, 0, nullptr, &AOEffect, &errors) != S_OK)
+            Microsoft::WRL::ComPtr<ID3DXBuffer> errors;
+            HRESULT hr = E_FAIL;
+            if (compiledAO)
+            {
+                hr = D3DXCreateEffect(pDevice, compiledAO->GetBufferPointer(), compiledAO->GetBufferSize(),
+                    nullptr, nullptr, 0, nullptr, &AOEffect, errors.GetAddressOf());
+                compiledAO.Reset();
+                ShaderWarmUp::Diagnostics::Trace("ao_create_precompiled", std::format("hr={:08X}", static_cast<uint32_t>(hr)));
+            }
+            if (FAILED(hr))
+                hr = withAODefines([&](const D3DXMACRO* defines) {
+                    return D3DXCreateEffectFromResourceW(pDevice, hm, MAKEINTRESOURCEW(IDR_AO_FX), defines,
+                        nullptr, 0, nullptr, &AOEffect, errors.ReleaseAndGetAddressOf());
+                });
+            if (FAILED(hr))
             {
                 if (errors)
                     MessageBoxA(nullptr, (LPCSTR)errors->GetBufferPointer(), "Error building shader!", MB_OK);
@@ -978,8 +1013,6 @@ private:
             TemporalAA::ReleaseResources();
             PostFxResources.ReleaseAOTargets();
         };
-
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&Init, &hm);
 
         PostFxResources.loadShaders(rage::grcDevice::GetD3DDevice(), hm);
 
@@ -1950,6 +1983,42 @@ public:
             if (GetD3DX9_43DLL())
             {
                 PostFxResources.Readini();
+                GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&Init, &hm);
+                ShaderWarmUp::prepareAmbientOcclusion = []() { return PostFxResources.compileAO(hm); };
+                ShaderWarmUp::preparePostFxDraws = [](IDirect3DDevice9* device, IDirect3DVertexShader9* vs)
+                {
+                    auto& resources = PostFxResources;
+                    resources.loadScreenPassShaders(device, hm);
+                    if (resources.useStippleFilter)
+                        ShaderWarmUp::QueueScreenPass("FusionFix.Stipple", vs, resources.stipple_filter_ps);
+                    const auto shafts = FusionFixSettings.GetRef("PREF_SUNSHAFTS");
+                    if (shafts && shafts->get())
+                    {
+                        ShaderWarmUp::QueueScreenPass("FusionFix.SSPrepass", vs, resources.SSPrepass_PS);
+                        ShaderWarmUp::QueueScreenPass("FusionFix.SSDraw", vs, resources.SSDraw_PS);
+                        ShaderWarmUp::QueueScreenPass("FusionFix.SSAdd", vs, resources.SSAdd_PS);
+                    }
+                    ShaderWarmUp::QueueScreenPass("FusionFix.Blit", vs, resources.Blit_PS);
+
+                    // Extract the actual AO programs compiled for the user's settings. The live effect
+                    // still acquires its render targets on the first post-FX draw.
+                    Microsoft::WRL::ComPtr<ID3DXEffect> effect;
+                    const auto& code = resources.compiledAO;
+                    const auto ao = FusionFixSettings.GetRef("PREF_SAO");
+                    if (!ao || !ao->get() || !code || FAILED(D3DXCreateEffect(device, code->GetBufferPointer(), code->GetBufferSize(),
+                        nullptr, nullptr, 0, nullptr, effect.GetAddressOf(), nullptr))) return;
+                    const auto technique = effect->GetTechniqueByName("AmbientOcclusion");
+                    for (const char* name : { "ComputeCamDepth", "CamDepthMinify", "ComputeAO", "BlurAOToBuffer", "OutputAO" })
+                    {
+                        D3DXPASS_DESC desc{};
+                        if (FAILED(effect->GetPassDesc(effect->GetPassByName(technique, name), &desc))) continue;
+                        Microsoft::WRL::ComPtr<IDirect3DVertexShader9> vertex;
+                        Microsoft::WRL::ComPtr<IDirect3DPixelShader9> pixel;
+                        if (SUCCEEDED(device->CreateVertexShader(desc.pVertexShaderFunction, vertex.GetAddressOf())) &&
+                            SUCCEEDED(device->CreatePixelShader(desc.pPixelShaderFunction, pixel.GetAddressOf())))
+                            ShaderWarmUp::QueueScreenPass((std::string("FusionFix.") + name).c_str(), vertex.Get(), pixel.Get());
+                    }
+                };
 
                 auto pattern = find_pattern("E8 ? ? ? ? 8B 4F ? E8 ? ? ? ? 8B 4F ? E8 ? ? ? ? 5F", "E8 ? ? ? ? 8B 4F ? E8 ? ? ? ? 8B 4F ? E8 ? ? ? ? 33 C0");
                 hbDrawPrimitivePostFX.fun = injector::MakeCALL(pattern.get_first(0), DrawPrimitivePostFX).get();

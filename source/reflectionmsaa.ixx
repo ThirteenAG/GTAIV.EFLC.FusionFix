@@ -9,6 +9,7 @@ import common;
 import comvars;
 import d3dx9_43;
 import settings;
+import shaders;
 
 #ifndef SAFE_RELEASE
 #define SAFE_RELEASE(p) { if (p) { (p)->Release(); (p)=NULL; } }
@@ -305,22 +306,10 @@ private:
         SAFE_RELEASE(prevPS);
     }
 
-    static void Init()
+    static void LoadBlurShaders(IDirect3DDevice9* pDevice)
     {
-        static bool bInitialized = false;
-        if (bInitialized)
-            return;
-
-        auto pDevice = rage::grcDevice::GetD3DDevice();
-        if (!pDevice)
-            return;
-
-        auto OnLostCB = rage::grcDevice::Functor0(NULL, OnDeviceLost, NULL, 0);
-        auto OnResetCB = rage::grcDevice::Functor0(NULL, OnDeviceReset, NULL, 0);
-        rage::grcDevice::RegisterDeviceCallbacks(OnLostCB, OnResetCB);
-
         HMODULE hm = NULL;
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&Init, &hm);
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&LoadBlurShaders, &hm);
 
         ID3DXBuffer* bf1 = nullptr;
         ID3DXBuffer* bf2 = nullptr;
@@ -358,7 +347,23 @@ private:
                 SAFE_RELEASE(bf2);
             }
         }
+    }
 
+    static void Init()
+    {
+        static bool bInitialized = false;
+        if (bInitialized)
+            return;
+
+        auto pDevice = rage::grcDevice::GetD3DDevice();
+        if (!pDevice)
+            return;
+
+        auto OnLostCB = rage::grcDevice::Functor0(NULL, OnDeviceLost, NULL, 0);
+        auto OnResetCB = rage::grcDevice::Functor0(NULL, OnDeviceReset, NULL, 0);
+        rage::grcDevice::RegisterDeviceCallbacks(OnLostCB, OnResetCB);
+
+        LoadBlurShaders(pDevice);
         OnDeviceReset();
 
         bInitialized = true;
@@ -377,6 +382,13 @@ public:
             {
                 if (GetD3DX9_43DLL())
                 {
+                    ShaderWarmUp::reflectionSamples = static_cast<D3DMULTISAMPLE_TYPE>(nReflectionMSAAQuality);
+                    ShaderWarmUp::prepareReflectionDraw = [](IDirect3DDevice9* device)
+                    {
+                        LoadBlurShaders(device);
+                        ShaderWarmUp::QueueScreenPass("FusionFix.ReflectionMipBlur", RefMipBlur_VS, RefMipBlur_PS);
+                        ShaderWarmUp::QueueScreenPass("FusionFix.ReflectionMipBlurBlend", RefMipBlur_VS, RefMipBlurBlend_PS);
+                    };
                     // Mirrors
                     auto pattern = hook::pattern("C7 44 24 ? ? ? ? ? BF ? ? ? ? C7 44 24 ? ? ? ? ? E8 ? ? ? ? 8B 4C 24");
                     if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
