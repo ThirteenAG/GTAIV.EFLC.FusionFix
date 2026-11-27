@@ -18,7 +18,7 @@ namespace Caption {
     ComPtr<IDirect3D9> parent;D3DDEVICE_CREATION_PARAMETERS cp{};
     std::atomic<bool> showing{},stop{},failed{};
     bool startedWorker{},finished{},collect{},tracking{},sealed{};
-    int drawInFrame{},frame{};float x0{},width{},reset{},speed{};int64_t startTick{},firstTick{};float firstX{},minX=1e8f,maxX{},minY=1e8f,maxY{};
+    int drawInFrame{},frame{};float x0{},width{},reset{},speed{};int64_t startTick{};uint64_t firstFrameMs{};float firstX{},minX=1e8f,maxX{},minY=1e8f,maxY{};
     UINT widthPx{},heightPx{};RECT crop{};HWND owner{};
     struct Event{int64_t qpc;float x;DWORD visible;};
     double Seconds(int64_t ticks){return double(ticks)/Diagnostics::frequency.QuadPart;}
@@ -88,7 +88,10 @@ namespace Caption {
     }
 #include "color.inc"
 #include "gamma.inc"
-    void CaptionFrame(){nativeDrawn=false;drawInFrame=0;++frame;collect=true;}
+    void CaptionFrame(){
+        if (!frame) firstFrameMs = GetTickCount64();
+        nativeDrawn=false;drawInFrame=0;++frame;collect=true;
+    }
     HRESULT WINAPI Draw(IDirect3DDevice9*d,D3DPRIMITIVETYPE top,UINT start,UINT n){
         if(d!=game || startup!=Startup::Preparing || !collect || failed || UseNative(d))return dp.unsafe_stdcall<HRESULT>(d,top,start,n);
         int k=drawInFrame++;
@@ -171,12 +174,12 @@ namespace Caption {
             if(dwm)FreeLibrary(dwm);return hr;
         };auto result=run();if(FAILED(result))Fail("worker",result);DestroyWindow(wnd);finished=true;return 0;
     }
-    bool Ready(IDirect3DDevice9*d){
-        if(UseNative(d)||failed||showing)return true;
-        if(GetTickCount64()-started>4000){if(!failed)Fail("timeout",E_ABORT);stop=true;return true;}
-        if(!sealed||(checkColors&&refs<2)||startedWorker)return false;
+    void Update(IDirect3DDevice9*d){
+        if(UseNative(d)||failed||showing)return;
+        if(GetTickCount64()-firstFrameMs>4000){Fail("timeout",E_ABORT);stop=true;return;}
+        if(!sealed||(checkColors&&refs<2)||startedWorker)return;
         crop={std::max(0L,LONG(minX)-6),std::max(0L,LONG(minY)-6),std::min(LONG(widthPx),LONG(std::ceil(maxX))+6),std::min(LONG(heightPx),LONG(std::ceil(maxY))+6)};
-        ComPtr<IDirect3DSwapChain9> current; D3DPRESENT_PARAMETERS mode{}; if(SUCCEEDED(d->GetSwapChain(0,&current)) && SUCCEEDED(current->GetPresentParameters(&mode)))Diagnostics::Trace("caption_game_mode",std::format("windowed={} refresh={} size={}x{} format={} swap={}",mode.Windowed,mode.FullScreen_RefreshRateInHz,mode.BackBufferWidth,mode.BackBufferHeight,DWORD(mode.BackBufferFormat),DWORD(mode.SwapEffect)),true); auto h=CreateThread(nullptr,0,Worker,nullptr,0,nullptr);if(h)CloseHandle(h);else Fail("thread",E_FAIL);startedWorker=true;return false;
+        ComPtr<IDirect3DSwapChain9> current; D3DPRESENT_PARAMETERS mode{}; if(SUCCEEDED(d->GetSwapChain(0,&current)) && SUCCEEDED(current->GetPresentParameters(&mode)))Diagnostics::Trace("caption_game_mode",std::format("windowed={} refresh={} size={}x{} format={} swap={}",mode.Windowed,mode.FullScreen_RefreshRateInHz,mode.BackBufferWidth,mode.BackBufferHeight,DWORD(mode.BackBufferFormat),DWORD(mode.SwapEffect)),true); auto h=CreateThread(nullptr,0,Worker,nullptr,0,nullptr);if(h)CloseHandle(h);else Fail("thread",E_FAIL);startedWorker=true;
     }
     void Bind(IDirect3DDevice9*d){
         game=d;Probe::main=d;auto v=*reinterpret_cast<void***>(d);d->GetCreationParameters(&cp);owner=cp.hFocusWindow;d->GetDirect3D(&parent);

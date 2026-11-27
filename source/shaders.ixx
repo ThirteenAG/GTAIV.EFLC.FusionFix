@@ -111,7 +111,8 @@ namespace ShaderWarmUp
     std::atomic<Startup> startup{ Startup::Waiting };
     bool startupEnabled{};
     IDirect3DQuery9* completion{};
-    uint64_t started{}, submitted{}, succeeded{}, failed{}, collected{};
+    std::atomic<uint64_t> started{};
+    uint64_t submitted{}, succeeded{}, failed{}, collected{};
     HRESULT lastError{};
     std::ofstream log;
 
@@ -1046,10 +1047,17 @@ namespace ShaderWarmUp
         startup = Startup::Complete;
     }
 
+    bool PreparationCaptionDue()
+    {
+        // LoadingRenderFunction shows the default loading text after two seconds.
+        const auto start = started.load();
+        return startup == Startup::Preparing && start && GetTickCount64() - start > 2000;
+    }
+
     void DrawPreparationScreen(SafetyHookContext& regs)
     {
         Cadence::Mark(1);
-        if (startup == Startup::Preparing && *loadingCaptionIndex < *menuItemCount && *subtitleIndex < *menuItemCount &&
+        if (PreparationCaptionDue() && *loadingCaptionIndex < *menuItemCount && *subtitleIndex < *menuItemCount &&
             loadingMenuItems[*loadingCaptionIndex] && loadingMenuItems[*subtitleIndex])
         {
             // Both callbacks own BeginRender/EndRender. Enter the native loading renderer before either begins.
@@ -1060,8 +1068,9 @@ namespace ShaderWarmUp
 
     void SetPreparationCaption(SafetyHookContext& regs)
     {
-        Cadence::Mark(2); if(startup==Startup::Preparing)Caption::CaptionFrame();
-        if (startup != Startup::Preparing) return;
+        Cadence::Mark(2);
+        if (!PreparationCaptionDue()) return;
+        Caption::CaptionFrame();
         // LoadingRenderFunction already saved the menu item's previous text. Join its normal assignment path.
         regs.eax = reinterpret_cast<uintptr_t>(L"Precompiling Shaders...");
         regs.eip = setLoadingCaption;
@@ -1159,7 +1168,7 @@ namespace ShaderWarmUp
                         Diagnostics::Milliseconds(Diagnostics::Tick() - tick)));
                 }
             }
-            if(!Caption::Ready(device))return;
+            Caption::collect = false; // The following draws belong to the preload.
             if (GetTickCount64() - started > 120000) { Finish("aborted-timeout"); return; }
             if (completion)
             {
@@ -1174,6 +1183,7 @@ namespace ShaderWarmUp
                     if (Effects.empty()) { Finish(failed ? "complete-with-errors" : "complete"); return; }
                 }
             }
+            if (Caption::frame) Caption::Update(device);
             auto before = submitted;
             auto batchTick = Diagnostics::Tick();
             // Yield to the loading loop between passes when a cold driver takes longer to compile them.
