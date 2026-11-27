@@ -72,9 +72,12 @@ namespace ShaderWarmUp
     export inline std::atomic<void(*)(IDirect3DDevice9*, IDirect3DVertexShader9*)> preparePostFxDraws{};
     export inline std::atomic<void(*)(IDirect3DDevice9*)> prepareReflectionDraw{};
     export inline std::atomic<D3DMULTISAMPLE_TYPE> reflectionSamples{ D3DMULTISAMPLE_NONE };
-    constexpr uint32_t nFramePairs = 24;
-    constexpr uint32_t nLoadingScreenPairs = 600;
-    constexpr double fLoadingScreenMs = 1500.0;
+    constexpr uint32_t nFramePairs = 24;            // Per frame of the loading screen
+    constexpr uint32_t nLoadingScreenPairs = 600;   // Per loading screen
+    constexpr double fLoadingScreenMs = 1500.0;     // What one loading screen is held up by at most
+    constexpr double fLoadingFrameMs = 30.0;        // One frame of the loading screen at most
+    constexpr uint32_t nFirstBatchPairs = 8;        // The first game's batches start this big and adapt
+    constexpr uint32_t nMaxBatchPairs = 512;
 
     struct Pair
     {
@@ -87,7 +90,8 @@ namespace ShaderWarmUp
     std::mutex Lock;
     std::vector<uintptr_t> Effects, UsedEffects;
     std::unordered_set<uintptr_t> Used;
-    std::set<std::tuple<IDirect3DVertexShader9*, IDirect3DPixelShader9*, std::vector<std::pair<D3DRENDERSTATETYPE, DWORD>>>> Known;
+    std::set<std::tuple<IDirect3DVertexShader9*, IDirect3DPixelShader9*, std::vector<std::pair<D3DRENDERSTATETYPE, DWORD>>>> KnownVariants;
+    std::set<std::pair<IDirect3DVertexShader9*, IDirect3DPixelShader9*>> LoadingPairs;
     std::unordered_map<uintptr_t, std::vector<Pair>> Pairs;
     std::vector<Pair> First;
 
@@ -470,17 +474,25 @@ namespace ShaderWarmUp
                     Pair pair{ Shader<IDirect3DVertexShader9>(effect + 16, pass[0]), Shader<IDirect3DPixelShader9>(effect + 24, pass[3]) };
                     if (!pair.pVertexShader || !pair.pPixelShader)
                         continue;
-                    // rage::grcEffect::Technique::Pass::Bind translates the authored states through this PC table.
-                    auto states = reinterpret_cast<uint32_t*>(pass[6]);
-                    auto count = *reinterpret_cast<uint16_t*>(reinterpret_cast<uintptr_t>(pass) + 28);
-                    for (uint32_t s = 0; RenderStates && s < count; s++)
-                        if (states[s * 2] < 43 && RenderStates[states[s * 2]] != -1)
-                            pair.States.emplace_back(static_cast<D3DRENDERSTATETYPE>(RenderStates[states[s * 2]]), states[s * 2 + 1]);
-                    if (!Known.emplace(pair.pVertexShader, pair.pPixelShader, pair.States).second)
-                        continue;
-                    auto name = *reinterpret_cast<const char**>(effect + 32);
-                    auto technique = *reinterpret_cast<const char**>(techniques + t * 16 + 4);
-                    pair.Name = std::string(name ? name : "?") + ":" + (technique ? technique : "?") + ":" + std::to_string(p);
+                    if (startup == Startup::Complete)
+                    {
+                        if (!LoadingPairs.emplace(pair.pVertexShader, pair.pPixelShader).second)
+                            continue;
+                    }
+                    else
+                    {
+                        // rage::grcEffect::Technique::Pass::Bind translates the authored states through this PC table.
+                        auto states = reinterpret_cast<uint32_t*>(pass[6]);
+                        auto count = *reinterpret_cast<uint16_t*>(reinterpret_cast<uintptr_t>(pass) + 28);
+                        for (uint32_t s = 0; RenderStates && s < count; s++)
+                            if (states[s * 2] < 43 && RenderStates[states[s * 2]] != -1)
+                                pair.States.emplace_back(static_cast<D3DRENDERSTATETYPE>(RenderStates[states[s * 2]]), states[s * 2 + 1]);
+                        if (!KnownVariants.emplace(pair.pVertexShader, pair.pPixelShader, pair.States).second)
+                            continue;
+                        auto name = *reinterpret_cast<const char**>(effect + 32);
+                        auto technique = *reinterpret_cast<const char**>(techniques + t * 16 + 4);
+                        pair.Name = std::string(name ? name : "?") + ":" + (technique ? technique : "?") + ":" + std::to_string(p);
+                    }
                     pair.pVertexShader->AddRef();
                     pair.pPixelShader->AddRef();
                     pairs.push_back(std::move(pair));
@@ -517,6 +529,20 @@ namespace ShaderWarmUp
         pair = std::move(First.back());
         First.pop_back();
         return true;
+    }
+
+    bool NextLoadingPair(Pair& pair)
+    {
+        while (Next(pair))
+        {
+            // An interrupted preload can leave named variants on the shared queue.
+            if (pair.Name.empty() || (!pair.Name.starts_with("FusionFix.") &&
+                LoadingPairs.emplace(pair.pVertexShader, pair.pPixelShader).second))
+                return true;
+            pair.pVertexShader->Release();
+            pair.pPixelShader->Release();
+        }
+        return false;
     }
 
     // D3DSBT_ALL covers shader, texture and stream bindings. Targets and shader constants are saved explicitly.
@@ -856,6 +882,7 @@ namespace ShaderWarmUp
                     if (auto prepare = preparePostFxDraws.exchange(nullptr)) prepare(device, pair.pVertexShader);
                     if (auto prepare = prepareReflectionDraw.exchange(nullptr)) prepare(device);
                 }
+                const auto drawsBefore = succeeded;
                 HRESULT draw;
                 if (pass.starts_with("FusionFix.") || (startup == Startup::Preparing &&
                     !std::binary_search(std::begin(IntroProfiles::GenericPasses), std::end(IntroProfiles::GenericPasses), pass)))
@@ -881,6 +908,8 @@ namespace ShaderWarmUp
                         Diagnostics::Trace("intro_variant", std::format("pass={} hr={:08X}", pass, static_cast<uint32_t>(variant)));
                     }
                 }
+                if (succeeded != drawsBefore && !pass.starts_with("FusionFix."))
+                    LoadingPairs.emplace(pair.pVertexShader, pair.pPixelShader);
                 submitted++;
                 if (FAILED(draw))
                 {
@@ -1017,6 +1046,34 @@ namespace ShaderWarmUp
     uint32_t nPairsLeft{}, nLoadedBefore{};
     bool bLoading{}, bDrewLastFrame{}, bFirstGame = true;
 
+    // The end of the batch drawn last, while the driver works on it
+    IDirect3DQuery9* pBatchDone = nullptr;
+    bool bBatchPending = false;
+    int64_t nBatchStart = 0;
+    uint32_t nBatchPairs = nFirstBatchPairs;
+
+    void Release()
+    {
+        if (pBatchDone)
+            pBatchDone->Release();
+        pBatchDone = nullptr;
+        bBatchPending = false;
+    }
+
+    // The driver has finished the last batch: then the time it took sets the size of the next one, for about a frame's
+    // time of the loading screen (no more than twice as many as before)
+    bool BatchDone(int64_t now, int64_t frequency)
+    {
+        if (!bBatchPending)
+            return true;
+        if (pBatchDone->GetData(nullptr, 0, 0) == S_FALSE)
+            return false;
+        bBatchPending = false;
+        auto ms = std::max((now - nBatchStart) * 1000.0 / frequency, 1.0);
+        nBatchPairs = std::clamp(static_cast<uint32_t>(nBatchPairs * std::min(fLoadingFrameMs / ms, 2.0)), 1u, nMaxBatchPairs);
+        return true;
+    }
+
     void Draw()
     {
         auto device = RageDirect3DDevice9::m_pRealDevice ? *RageDirect3DDevice9::m_pRealDevice : nullptr;
@@ -1035,7 +1092,8 @@ namespace ShaderWarmUp
             nPairsLeft = nLoadingScreenPairs;
             nLoadedBefore = LoadingScreenWork::nResourcesLoaded;
         }
-        else if (loading && bDrewLastFrame) nTicksLeft -= now.QuadPart - nLastFrame;
+        else if (loading && (bDrewLastFrame || bBatchPending))
+            nTicksLeft -= now.QuadPart - nLastFrame;
         else if (!loading && bLoading && LoadingScreenWork::nResourcesLoaded - nLoadedBefore >= LoadingScreenWork::nGameResources)
             bFirstGame = false;
         bLoading = loading;
@@ -1044,8 +1102,7 @@ namespace ShaderWarmUp
         Cadence::Mark(5); Collect(); Cadence::Mark(6);
         if (startup == Startup::Waiting) return;
 
-        static const bool usePrimary=true;
-        if (startup == Startup::Preparing && usePrimary)
+        if (startup == Startup::Preparing)
         {
             if (!started)
             {
@@ -1094,11 +1151,68 @@ namespace ShaderWarmUp
             return;
         }
 
-        if(startup==Startup::Preparing){
-            if(!started)started=GetTickCount64();
-            if(Probe::Step(device))Finish(Probe::job.hr==S_OK?"complete":"worker-error");
-            
+        if (!loading || LoadingScreenWork::nResourcesLoaded - nLoadedBefore < LoadingScreenWork::nGameResources)
+            return;
+        if (!bFirstGame && (nTicksLeft <= 0 || !nPairsLeft))
+            return;
+        if (!BatchDone(now.QuadPart, frequency.QuadPart))
+            return;
+
+        Pair pair{};
+        if (!NextLoadingPair(pair))
+            return;
+
+        if (!pBatchDone)
+            device->CreateQuery(D3DQUERYTYPE_EVENT, &pBatchDone);
+        IDirect3DVertexShader9* vertexShader = nullptr;
+        IDirect3DPixelShader9* pixelShader = nullptr;
+        IDirect3DVertexDeclaration9* declaration = nullptr;
+        IDirect3DVertexBuffer9* stream = nullptr;
+        UINT offset = 0, stride = 0;
+        device->GetVertexShader(&vertexShader);
+        device->GetPixelShader(&pixelShader);
+        device->GetVertexDeclaration(&declaration);
+        device->GetStreamSource(0, &stream, &offset, &stride);
+
+        static const float triangle[9] = {};
+        device->SetFVF(D3DFVF_XYZ);
+        for (uint32_t i = 0;;)
+        {
+            device->SetVertexShader(pair.pVertexShader);
+            device->SetPixelShader(pair.pPixelShader);
+            device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, triangle, sizeof(float) * 3);
+            pair.pVertexShader->Release();
+            pair.pPixelShader->Release();
+            if (nPairsLeft)
+                nPairsLeft--;
+            if (++i >= (bFirstGame ? nBatchPairs : nFramePairs) || (!bFirstGame && !nPairsLeft))
+                break;
+            LARGE_INTEGER drawn{};
+            QueryPerformanceCounter(&drawn);
+            if (drawn.QuadPart - now.QuadPart >= static_cast<int64_t>(fLoadingFrameMs * frequency.QuadPart / 1000.0))
+                break;
+            if (!NextLoadingPair(pair))
+                break;
         }
+        bDrewLastFrame = true;
+        if (pBatchDone && SUCCEEDED(pBatchDone->Issue(D3DISSUE_END)))
+        {
+            bBatchPending = true;
+            nBatchStart = now.QuadPart;
+        }
+
+        device->SetVertexDeclaration(declaration);
+        device->SetStreamSource(0, stream, offset, stride);
+        device->SetVertexShader(vertexShader);
+        device->SetPixelShader(pixelShader);
+        if (declaration)
+            declaration->Release();
+        if (stream)
+            stream->Release();
+        if (vertexShader)
+            vertexShader->Release();
+        if (pixelShader)
+            pixelShader->Release();
     }
 
     void Install()
@@ -1111,13 +1225,14 @@ namespace ShaderWarmUp
         auto dll = GetD3DX9_43DLL();
         GetInputSemantics = reinterpret_cast<decltype(GetInputSemantics)>(GetProcAddress(dll, "D3DXGetShaderInputSemantics"));
         GetOutputSemantics = reinterpret_cast<decltype(GetOutputSemantics)>(GetProcAddress(dll, "D3DXGetShaderOutputSemantics"));
-        if (!GetInputSemantics || !GetOutputSemantics) return;
 
         auto states = hook::pattern("53 55 8B E9 56 0F B7 5D 1C 33 F6 57 85 DB 7E ? 8B 45 18 8D 14 F0 8B 02 8B 3C 85");
         auto defaults = hook::pattern("8B 44 24 04 8B 54 24 08 56 8B 34 85 ? ? ? ? 89 14 85 ? ? ? ? 83 FE FF 74 ? A1");
-        if (states.size() != 1 || defaults.size() != 1) return;
-        RenderStates = *states.get_first<const int32_t*>(27);
-        DefaultRenderStates = *defaults.get_first<const DWORD*>(19);
+        if (states.size() == 1 && defaults.size() == 1)
+        {
+            RenderStates = *states.get_first<const int32_t*>(27);
+            DefaultRenderStates = *defaults.get_first<const DWORD*>(19);
+        }
         shInitEffect = safetyhook::create_inline(effect.get_first(), InitEffect);
         shLoadShader = safetyhook::create_inline(shader.get_first(), LoadShader);
         if (!shInitEffect || !shLoadShader)
@@ -1127,7 +1242,8 @@ namespace ShaderWarmUp
             return;
         }
         SettingsReader reader;
-        startupEnabled = reader.ReadInteger("MAIN", "ShaderPrecompile", 1) != 0;
+        startupEnabled = GetInputSemantics && GetOutputSemantics && RenderStates && DefaultRenderStates &&
+            reader.ReadInteger("MAIN", "ShaderPrecompile", 1) != 0;
         auto wait = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ? 80 3D");
         auto renderer = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D 44 24 1C 50 8D 86 E0 0F 00 00");
         auto artwork = hook::pattern("55 8B EC 83 E4 F8 83 EC 20 80 3D ? ? ? ? 00 53 55 56 57 0F 84");
@@ -1182,6 +1298,7 @@ namespace ShaderWarmUp
         FusionFix::onBeforeReset() += []()
         {
             if (completion) { completion->Release(); completion = nullptr; }
+            Release();
             Diagnostics::Reset();
         };
     }
@@ -1589,6 +1706,8 @@ public:
 
 
                         pDevice->SetPixelShaderConstantF(217, &arr9[0], 1);
+
+                        SetCascadeTileBounds(pDevice);
                     }
 
                     // Water reflection half-pixel offset

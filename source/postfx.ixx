@@ -39,6 +39,7 @@ import temporal;
 #define IDR_Blit_PS                              129
 
 #define IDR_AO_FX                                133
+#define IDR_AO_FX_compiled                       2133
 
 #define IDR_SSDraw_PS_compiled                   2127
 #define IDR_SSPrepass_PS_compiled                2128
@@ -248,15 +249,42 @@ public:
         return create(defines);
     }
 
+    bool defaultAOSettings() const
+    {
+        return nAmbientOcclusionSamples == 9 && nAmbientOcclusionLogMaxOffset == 3 &&
+            nAmbientOcclusionMaxMipLevel == 5 && fAmbientOcclusionFarClip == 150.0f;
+    }
+
     HRESULT compileAO(HMODULE hm)
     {
-        // Only the effect bytecode is device independent. Create the effect at the first post-FX draw.
+        if (defaultAOSettings()) return S_FALSE; // The default effect is compiled at build time.
         return withAODefines([&](const D3DXMACRO* defines) {
             Microsoft::WRL::ComPtr<ID3DXEffectCompiler> compiler;
             auto hr = D3DXCreateEffectCompilerFromResourceW(hm, MAKEINTRESOURCEW(IDR_AO_FX), defines,
                 nullptr, 0, compiler.GetAddressOf(), nullptr);
             return FAILED(hr) ? hr : compiler->CompileEffect(0, compiledAO.ReleaseAndGetAddressOf(), nullptr);
         });
+    }
+
+    HRESULT createAOEffect(IDirect3DDevice9* device, HMODULE hm, ID3DXEffect** effect) const
+    {
+        if (!defaultAOSettings())
+        {
+            const auto hr = compiledAO
+                ? D3DXCreateEffect(device, compiledAO->GetBufferPointer(), compiledAO->GetBufferSize(),
+                    nullptr, nullptr, 0, nullptr, effect, nullptr)
+                : withAODefines([&](const D3DXMACRO* defines) {
+                    return D3DXCreateEffectFromResourceW(device, hm, MAKEINTRESOURCEW(IDR_AO_FX), defines,
+                        nullptr, 0, nullptr, effect, nullptr);
+                });
+            if (SUCCEEDED(hr)) return hr;
+        }
+        // Wine's d3dx9 cannot compile fx_2_0. Use the embedded defaults if a custom effect fails.
+        auto resource = FindResourceW(hm, MAKEINTRESOURCEW(IDR_AO_FX_compiled), RT_RCDATA);
+        auto data = resource ? LoadResource(hm, resource) : nullptr;
+        if (!data) return E_FAIL;
+        return D3DXCreateEffect(device, LockResource(data), SizeofResource(hm, resource),
+            nullptr, nullptr, 0, nullptr, effect, nullptr);
     }
 
     static bool loadCompiledShader(LPDIRECT3DDEVICE9 pDevice, HMODULE hm, int resourceID, auto& shader)
@@ -513,26 +541,9 @@ public:
 
         if (!AOEffect)
         {
-            Microsoft::WRL::ComPtr<ID3DXBuffer> errors;
-            HRESULT hr = E_FAIL;
-            if (compiledAO)
-            {
-                hr = D3DXCreateEffect(pDevice, compiledAO->GetBufferPointer(), compiledAO->GetBufferSize(),
-                    nullptr, nullptr, 0, nullptr, &AOEffect, errors.GetAddressOf());
-                compiledAO.Reset();
-                ShaderWarmUp::Diagnostics::Trace("ao_create_precompiled", std::format("hr={:08X}", static_cast<uint32_t>(hr)));
-            }
-            if (FAILED(hr))
-                hr = withAODefines([&](const D3DXMACRO* defines) {
-                    return D3DXCreateEffectFromResourceW(pDevice, hm, MAKEINTRESOURCEW(IDR_AO_FX), defines,
-                        nullptr, 0, nullptr, &AOEffect, errors.ReleaseAndGetAddressOf());
-                });
-            if (FAILED(hr))
-            {
-                if (errors)
-                    MessageBoxA(nullptr, (LPCSTR)errors->GetBufferPointer(), "Error building shader!", MB_OK);
-            }
-            else
+            createAOEffect(pDevice, hm, &AOEffect);
+            compiledAO.Reset();
+            if (AOEffect)
             {
                 AOEffectHandles.AOTexture2D = AOEffect->GetParameterByName(nullptr, "AOTexture2D");
                 AOEffectHandles.AOCamDepthTexture2D = AOEffect->GetParameterByName(nullptr, "AOCamDepthTexture2D");
@@ -2003,10 +2014,8 @@ public:
                     // Extract the actual AO programs compiled for the user's settings. The live effect
                     // still acquires its render targets on the first post-FX draw.
                     Microsoft::WRL::ComPtr<ID3DXEffect> effect;
-                    const auto& code = resources.compiledAO;
                     const auto ao = FusionFixSettings.GetRef("PREF_SAO");
-                    if (!ao || !ao->get() || !code || FAILED(D3DXCreateEffect(device, code->GetBufferPointer(), code->GetBufferSize(),
-                        nullptr, nullptr, 0, nullptr, effect.GetAddressOf(), nullptr))) return;
+                    if (!ao || !ao->get() || FAILED(resources.createAOEffect(device, hm, effect.GetAddressOf()))) return;
                     const auto technique = effect->GetTechniqueByName("AmbientOcclusion");
                     for (const char* name : { "ComputeCamDepth", "CamDepthMinify", "ComputeAO", "BlurAOToBuffer", "OutputAO" })
                     {
