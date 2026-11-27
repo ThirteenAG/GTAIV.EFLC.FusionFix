@@ -684,8 +684,15 @@ namespace ShaderWarmUp
             auto& texture = Textures[sample.Format];
             if (sample.Format && !texture)
             {
-                const DWORD usage = (sample.Format == IntroProfiles::SampleableDepth || sample.Format == D3DFMT_D24X8) ? D3DUSAGE_DEPTHSTENCIL : 0;
+                DWORD usage = 0;
+                if (sample.Format == IntroProfiles::SampleableDepth || sample.Format == D3DFMT_D24X8)
+                    usage = D3DUSAGE_DEPTHSTENCIL;
+                else if (sample.Format == IntroProfiles::NullColorTarget)
+                    usage = D3DUSAGE_RENDERTARGET;
                 auto result = device->CreateTexture(4, 4, 1, usage, sample.Format, D3DPOOL_DEFAULT, texture.GetAddressOf(), nullptr);
+                // IV uses R16F for the raw cascade target on devices without FOURCC NULL.
+                if (sample.Format == IntroProfiles::NullColorTarget && (result == D3DERR_NOTAVAILABLE || result == D3DERR_INVALIDCALL))
+                    result = device->CreateTexture(4, 4, 1, usage, D3DFMT_R16F, D3DPOOL_DEFAULT, texture.GetAddressOf(), nullptr);
                 if (FAILED(result)) return result;
             }
             const auto& filter = sample.Filter;
@@ -703,7 +710,7 @@ namespace ShaderWarmUp
         }
 
         HRESULT Draw(IDirect3DDevice9* device, const IntroProfiles::Profile& profile, IDirect3DSurface9** colors,
-            IDirect3DSurface9* hdr, IDirect3DSurface9* depth)
+            IDirect3DSurface9* hdr, IDirect3DSurface9* depth, bool withCascadeAtlas = false)
         {
             SavedState saved(device);
             if (!saved.Block) return E_FAIL;
@@ -714,7 +721,16 @@ namespace ShaderWarmUp
             for (auto [state, value] : IntroProfiles::BaseStates) device->SetRenderState(state, value);
             for (auto [state, value] : profile.States) device->SetRenderState(state, value);
             for (const auto& sample : profile.Samples)
-                if (FAILED(result = BindSample(device, sample))) return result;
+            {
+                if (withCascadeAtlas && sample.Stage == IntroProfiles::RawCascadeTarget.Stage)
+                    continue;
+                if (withCascadeAtlas && sample.Stage == IntroProfiles::CascadeDepth.Stage)
+                {
+                    if (FAILED(result = BindSample(device, IntroProfiles::RawCascadeTarget))) return result;
+                    if (FAILED(result = BindSample(device, IntroProfiles::CascadeDepth))) return result;
+                }
+                else if (FAILED(result = BindSample(device, sample))) return result;
+            }
             auto& declaration = Declarations[profile.Layout];
             if (!declaration && FAILED(result = device->CreateVertexDeclaration(profile.Layout, declaration.GetAddressOf()))) return result;
             if (FAILED(result = device->SetVertexDeclaration(declaration.Get()))) return result;
@@ -897,15 +913,20 @@ namespace ShaderWarmUp
                     {
                         if (profile.Pass != pass) continue;
                         if (profile.Targets.ReflectionMSAA && reflectionSamples.load() == D3DMULTISAMPLE_NONE) continue;
-                        auto variant = introDraws.Draw(device, profile, targets, hdr, depth);
-                        if (variant == S_FALSE)
+                        auto drawProfile = [&](bool withCascadeAtlas)
                         {
-                            Diagnostics::Trace("intro_variant_skipped", std::format("pass={} reason=unsupported-targets", pass));
-                            continue;
-                        }
-                        if (SUCCEEDED(variant)) succeeded++;
-                        else { failed++; lastError = variant; }
-                        Diagnostics::Trace("intro_variant", std::format("pass={} hr={:08X}", pass, static_cast<uint32_t>(variant)));
+                            auto variant = introDraws.Draw(device, profile, targets, hdr, depth, withCascadeAtlas);
+                            if (variant == S_FALSE)
+                            {
+                                Diagnostics::Trace("intro_variant_skipped", std::format("pass={} reason=unsupported-targets atlasOverride={}", pass, withCascadeAtlas));
+                                return;
+                            }
+                            if (SUCCEEDED(variant)) succeeded++;
+                            else { failed++; lastError = variant; }
+                            Diagnostics::Trace("intro_variant", std::format("pass={} hr={:08X} atlasOverride={}", pass, static_cast<uint32_t>(variant), withCascadeAtlas));
+                        };
+                        drawProfile(false);
+                        if (profile.AlsoDrawCascadeAtlas) drawProfile(true);
                     }
                 }
                 if (succeeded != drawsBefore && !pass.starts_with("FusionFix."))
