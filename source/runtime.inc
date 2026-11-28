@@ -126,8 +126,15 @@ namespace Caption {
     DWORD WINAPI Worker(void*){
         RECT rect{};GetClientRect(owner,&rect);POINT pos{0,0};ClientToScreen(owner,&pos);
         const float sx=float(rect.right)/widthPx,sy=float(rect.bottom)/heightPx;
-        auto wnd=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,L"STATIC",L"FFtest native loading caption",WS_POPUP,pos.x+int(crop.left*sx),pos.y+int(crop.top*sy),std::max(1,int((crop.right-crop.left)*sx)),std::max(1,int((crop.bottom-crop.top)*sy)),owner,nullptr,GetModuleHandleW(nullptr),nullptr);
-        if(!wnd){Fail("window",E_FAIL);return 1;}
+        // A STATIC control paints its own background and text before the first visible Present.
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+        wc.lpszClassName = L"FusionFixPreloadCaption";
+        if(!RegisterClassW(&wc)){Fail("window-class",HRESULT_FROM_WIN32(GetLastError()));return 1;}
+        auto wnd=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,wc.lpszClassName,nullptr,WS_POPUP,pos.x+int(crop.left*sx),pos.y+int(crop.top*sy),std::max(1,int((crop.right-crop.left)*sx)),std::max(1,int((crop.bottom-crop.top)*sy)),owner,nullptr,GetModuleHandleW(nullptr),nullptr);
+        if(!wnd){Fail("window",HRESULT_FROM_WIN32(GetLastError()));UnregisterClassW(wc.lpszClassName,wc.hInstance);return 1;}
         auto run=[&]()->HRESULT{
             ComPtr<IDirect3DDevice9> dev;D3DPRESENT_PARAMETERS pp{};pp.Windowed=TRUE;pp.SwapEffect=D3DSWAPEFFECT_COPY;pp.BackBufferWidth=widthPx;pp.BackBufferHeight=heightPx;pp.BackBufferFormat=D3DFMT_UNKNOWN;pp.hDeviceWindow=wnd;pp.PresentationInterval=D3DPRESENT_INTERVAL_IMMEDIATE;
             auto hr=parent->CreateDevice(cp.AdapterOrdinal,cp.DeviceType,wnd,(cp.BehaviorFlags&(D3DCREATE_HARDWARE_VERTEXPROCESSING|D3DCREATE_MIXED_VERTEXPROCESSING|D3DCREATE_SOFTWARE_VERTEXPROCESSING))|D3DCREATE_NOWINDOWCHANGES|D3DCREATE_FPU_PRESERVE,&pp,&dev);
@@ -150,7 +157,8 @@ namespace Caption {
             while(!stop.load()){
                 MSG msg;while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
                 auto q=Diagnostics::Tick();float x=reset+float(std::fmod(std::max(0.,double(firstX-reset)+speed*Seconds(q-startTick)),double(widthPx-reset)));
-                if(checkColors&&secondarySamples<2)x=colorPhase[secondarySamples]; if(FAILED(hr=gamma.Prepare(dev.Get())))break;dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff000000,1,0);
+                if(checkColors&&secondarySamples<2)x=colorPhase[secondarySamples]; if(FAILED(hr=gamma.Prepare(dev.Get())))break;
+                if(FAILED(hr=dev->Clear(0,nullptr,D3DCLEAR_TARGET,0xff000000,1,0)))break;
                 if(FAILED(hr=dev->BeginScene()))break;
                 for(size_t k=0;k<passes.size();k++){
                     auto& p=passes[k];auto& a=native[k];if(k>=2)for(size_t j=0;j<a.verts.size();j++){
@@ -169,8 +177,15 @@ namespace Caption {
                     if(FAILED(hr=dev->DrawPrimitiveUP(p.top,p.n,a.verts.data(),sizeof(Vertex))))break;
                 }
                 if(SUCCEEDED(hr))hr=gamma.Apply(dev.Get());auto end=dev->EndScene();if(FAILED(hr)||FAILED(end)){if(SUCCEEDED(hr))hr=end;break;}
-                if(checkColors&&secondarySamples<2){auto sample=secondarySamples++;auto chk=RecordColor(dev.Get(),"worker",sample);Diagnostics::Trace("caption_worker_color",std::format("sample={} x={} hr={:08x}",sample,x,DWORD(chk)),true);} if(events.empty())ShowWindow(wnd,SW_SHOWNOACTIVATE);
+                if(checkColors&&secondarySamples<2){auto sample=secondarySamples++;auto chk=RecordColor(dev.Get(),"worker",sample);Diagnostics::Trace("caption_worker_color",std::format("sample={} x={} hr={:08x}",sample,x,DWORD(chk)),true);}
                 if(FAILED(hr=dev->Present(&crop,nullptr,wnd,nullptr)))break;
+                if(events.empty()){
+                    if(stop.load())break;
+                    ShowWindow(wnd,SW_SHOWNOACTIVATE);
+                    UpdateWindow(wnd);
+                    // A hidden window can be clipped; present the same finished frame once visible.
+                    if(FAILED(hr=dev->Present(&crop,nullptr,wnd,nullptr)))break;
+                }
                 showing=true;events.push_back({static_cast<int64_t>(Diagnostics::Tick()),x,DWORD(IsWindowVisible(wnd)&&!IsIconic(owner))});
                 if(!flush||FAILED(flush()))Sleep(8);
             }
@@ -178,7 +193,7 @@ namespace Caption {
             wchar_t path[1024];if(GetEnvironmentVariableW(L"IV_DRIVE_OUTPUT",path,1024)){std::ofstream file(std::filesystem::path(path)/"caption-present.bin",std::ios::binary);file.write((const char*)events.data(),events.size()*sizeof(Event));}
             Diagnostics::Trace("caption_device_end",std::format("frames={} hr={:08x}",events.size(),DWORD(hr)),true);
             if(dwm)FreeLibrary(dwm);return hr;
-        };auto result=run();if(FAILED(result))Fail("worker",result);DestroyWindow(wnd);finished=true;return 0;
+        };auto result=run();if(FAILED(result))Fail("worker",result);DestroyWindow(wnd);UnregisterClassW(wc.lpszClassName,wc.hInstance);finished=true;return 0;
     }
     void Update(IDirect3DDevice9*d){
         if(stop||UseNative(d)||failed||showing)return;
