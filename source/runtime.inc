@@ -92,15 +92,17 @@ namespace Caption {
         if (!frame) firstFrameMs = GetTickCount64();
         nativeDrawn=false;drawInFrame=0;++frame;collect=true;
     }
-    HRESULT WINAPI Draw(IDirect3DDevice9*d,D3DPRIMITIVETYPE top,UINT start,UINT n){
-        if(d!=game || startup!=Startup::Preparing || !collect || failed || UseNative(d))return dp.unsafe_stdcall<HRESULT>(d,top,start,n);
+    bool HandleCaptionDraw(IDirect3DDevice9*d,D3DPRIMITIVETYPE top,UINT start,UINT n){
+        // The atlas copy can allocate a game render target before the guarded EndScene callback.
+        DeviceChange::FrameWork work;
+        if(!work || stop || UseNative(d))return false;
         int k=drawInFrame++;
         bool expected=(k==0&&top==D3DPT_TRIANGLELIST&&n==340)||(k==1&&top==D3DPT_TRIANGLELIST&&n==56)||(k>=2&&k<=4&&top==D3DPT_TRIANGLESTRIP&&n==2);
-        if(!expected)return dp.unsafe_stdcall<HRESULT>(d,top,start,n);
-        if(showing.load())return D3D_OK;
+        if(!expected)return false;
+        if(showing.load())return true;
         if((!sealed && frame==2) || (k==3&&frame>2&&(!sealed||(checkColors&&refs<2)))){
             ComPtr<IDirect3DVertexBuffer9> vb;UINT off{},stride{};void* data{};UINT nv=top==D3DPT_TRIANGLELIST?3*n:n+2;
-            if(FAILED(d->GetStreamSource(0,&vb,&off,&stride))||stride!=sizeof(Vertex)||!vb||FAILED(vb->Lock(off+start*stride,nv*stride,&data,D3DLOCK_READONLY))){Fail("vertices",E_FAIL);return dp.unsafe_stdcall<HRESULT>(d,top,start,n);}
+            if(FAILED(d->GetStreamSource(0,&vb,&off,&stride))||stride!=sizeof(Vertex)||!vb||FAILED(vb->Lock(off+start*stride,nv*stride,&data,D3DLOCK_READONLY))){Fail("vertices",E_FAIL);return false;}
             auto v=static_cast<Vertex*>(data);float left=v[0].x;if(k==3){nativeX=left;nativeDrawn=true;}
             if(frame==2){
                 Pass p;p.top=top;p.n=n;p.vertices.assign(v,v+nv);vb->Unlock();
@@ -114,6 +116,10 @@ namespace Caption {
                 if(left>=0 && left<widthPx && width>0){speed=widthPx*(1000.f/30.f)*.005f;reset=left;startTick=q;firstX=left;sealed=true;}
             }
         }
+        return false;
+    }
+    HRESULT WINAPI Draw(IDirect3DDevice9*d,D3DPRIMITIVETYPE top,UINT start,UINT n){
+        if(d==game && startup==Startup::Preparing && collect && !failed && HandleCaptionDraw(d,top,start,n))return D3D_OK;
         return dp.unsafe_stdcall<HRESULT>(d,top,start,n);
     }
     struct Local {ComPtr<IDirect3DVertexShader9> vs;ComPtr<IDirect3DPixelShader9> ps;ComPtr<IDirect3DVertexDeclaration9> layout;std::vector<Vertex> verts;};
@@ -175,7 +181,7 @@ namespace Caption {
         };auto result=run();if(FAILED(result))Fail("worker",result);DestroyWindow(wnd);finished=true;return 0;
     }
     void Update(IDirect3DDevice9*d){
-        if(UseNative(d)||failed||showing)return;
+        if(stop||UseNative(d)||failed||showing)return;
         if(GetTickCount64()-firstFrameMs>4000){Fail("timeout",E_ABORT);stop=true;return;}
         if(!sealed||(checkColors&&refs<2)||startedWorker)return;
         crop={std::max(0L,LONG(minX)-6),std::max(0L,LONG(minY)-6),std::min(LONG(widthPx),LONG(std::ceil(maxX))+6),std::min(LONG(heightPx),LONG(std::ceil(maxY))+6)};

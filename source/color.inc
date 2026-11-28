@@ -21,6 +21,8 @@
         if(!checkColors || startup!=Startup::Preparing || !nativeDrawn || refs>=2 || passes.size()!=5)return;
         bool dark=nativeX+width<minX || nativeX>maxX;
         if(nativeX<=0 || nativeX>=widthPx || (refs==0?!dark:(nativeX<minX+80||nativeX>minX+200)))return;
+        DeviceChange::FrameWork work;
+        if(!work || stop)return;
         colorPhase[refs]=nativeX;
         auto hr=RecordColor(game,"native",refs);auto front=RecordColor(game,"native-front",refs,true);
         Diagnostics::Trace("caption_native_color",std::format("sample={} x={} hr={:08x} front={:08x}",refs,nativeX,DWORD(hr),DWORD(front)),true);
@@ -28,6 +30,8 @@
     }
     void FrontColor(){
         if(checkColors && startup==Startup::Preparing && showing && frontSamples<3){
+            DeviceChange::FrameWork work;
+            if(!work || stop)return;
             auto hr=RecordColor(game,"overlay-front",frontSamples,true);
             Diagnostics::Trace("caption_front_color",std::format("sample={} hr={:08x}",frontSamples++,DWORD(hr)),true);
         }

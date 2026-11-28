@@ -14,6 +14,22 @@ export using ::ProtectedGameRef;
 import <stacktrace>;
 import <optional>;
 
+export namespace DeviceChange
+{
+    inline std::atomic<bool> bChanging = false;
+    inline std::atomic<int32_t> nFrameWork = 0;
+
+    // Register before checking bChanging so OnLost can drain work that already started.
+    struct FrameWork
+    {
+        FrameWork() { ++nFrameWork; }
+        ~FrameWork() { --nFrameWork; }
+        FrameWork(const FrameWork&) = delete;
+        FrameWork& operator=(const FrameWork&) = delete;
+        explicit operator bool() const { return !bChanging; }
+    };
+}
+
 export class FusionFix
 {
 public:

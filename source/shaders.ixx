@@ -1354,6 +1354,9 @@ namespace ShaderWarmUp
         {
             if (completion) { completion->Release(); completion = nullptr; }
             Release();
+            bDrewLastFrame = false; // The time spent resetting is outside the loading screen's draw budget.
+            if (startup == Startup::Preparing)
+                Caption::stop = true; // Use the native caption if the display mode changes during preload.
             Diagnostics::Reset();
         };
     }
