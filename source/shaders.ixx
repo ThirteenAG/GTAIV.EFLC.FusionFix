@@ -726,6 +726,8 @@ namespace ShaderWarmUp
             SavedState saved(device);
             if (!saved.Block) return E_FAIL;
             auto result = BindTargets(device, profile.Targets, colors, hdr, depth);
+            if (profile.Targets.Color[0] == IntroProfiles::NullColorTarget && (result == D3DERR_NOTAVAILABLE || result == D3DERR_INVALIDCALL))
+                return S_FALSE;
             if (result != S_OK) return result;
             RECT scissor{ 0, 0, 4, 4 };
             device->SetScissorRect(&scissor);
@@ -1041,8 +1043,8 @@ namespace ShaderWarmUp
     {
         Caption::Stop();
         if (completion) { completion->Release(); completion = nullptr; }
-        Diagnostics::Trace("startup_finished", std::format("reason={} elapsed_ms={} last_error={:08X}", reason,
-            GetTickCount64() - started, static_cast<uint32_t>(lastError)), true);
+        Diagnostics::Trace("startup_finished", std::format("reason={} elapsed_ms={} last_error={:08X} qpc={} hz={}", reason,
+            GetTickCount64() - started, static_cast<uint32_t>(lastError), Diagnostics::Tick(), Diagnostics::frequency.QuadPart), true);
         Diagnostics::Counters("startup_counters");
         startup = Startup::Complete;
     }
