@@ -368,111 +368,118 @@ private:
 
         bInitialized = true;
     }
+    static int ConfigurePreload()
+    {
+        static const int samples = []()
+        {
+            SettingsReader reader;
+            const int quality = std::clamp(reader.ReadInteger("EXPERIMENTAL", "ReflectionMSAAQuality", 0), 0, 8);
+            if ((quality != 2 && quality != 4 && quality != 8) || !GetD3DX9_43DLL()) return 0;
+
+            ShaderWarmUp::reflectionSamples = static_cast<D3DMULTISAMPLE_TYPE>(quality);
+            ShaderWarmUp::prepareReflectionDraw = [](IDirect3DDevice9* device)
+            {
+                LoadBlurShaders(device);
+                ShaderWarmUp::QueueScreenPass("FusionFix.ReflectionMipBlur", RefMipBlur_VS, RefMipBlur_PS);
+                ShaderWarmUp::QueueScreenPass("FusionFix.ReflectionMipBlurBlend", RefMipBlur_VS, RefMipBlurBlend_PS);
+            };
+            return quality;
+        }();
+        return samples;
+    }
+
 public:
     ReflectionMSAA()
     {
+        FusionFix::onInitEvent() += ConfigurePreload;
         FusionFix::onInitEventAsync() += []()
         {
-            SettingsReader reader;
-
-            // [EXPERIMENTAL]
-            static int nReflectionMSAAQuality = std::clamp(reader.ReadInteger("EXPERIMENTAL", "ReflectionMSAAQuality", 0), 0, 8);
-
-            if (nReflectionMSAAQuality > 0 && nReflectionMSAAQuality != 6 && nReflectionMSAAQuality % 2 == 0)
+            static const int nReflectionMSAAQuality = ConfigurePreload();
+            if (nReflectionMSAAQuality)
             {
-                if (GetD3DX9_43DLL())
+                // Mirrors
+                auto pattern = hook::pattern("C7 44 24 ? ? ? ? ? BF ? ? ? ? C7 44 24 ? ? ? ? ? E8 ? ? ? ? 8B 4C 24");
+                if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
                 {
-                    ShaderWarmUp::reflectionSamples = static_cast<D3DMULTISAMPLE_TYPE>(nReflectionMSAAQuality);
-                    ShaderWarmUp::prepareReflectionDraw = [](IDirect3DDevice9* device)
-                    {
-                        LoadBlurShaders(device);
-                        ShaderWarmUp::QueueScreenPass("FusionFix.ReflectionMipBlur", RefMipBlur_VS, RefMipBlur_PS);
-                        ShaderWarmUp::QueueScreenPass("FusionFix.ReflectionMipBlurBlend", RefMipBlur_VS, RefMipBlurBlend_PS);
-                    };
-                    // Mirrors
-                    auto pattern = hook::pattern("C7 44 24 ? ? ? ? ? BF ? ? ? ? C7 44 24 ? ? ? ? ? E8 ? ? ? ? 8B 4C 24");
-                    if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-                    {
-                        injector::WriteMemory(pattern.count(2).get(0).get<void*>(4), nReflectionMSAAQuality, true);
-                        injector::WriteMemory(pattern.count(2).get(1).get<void*>(4), nReflectionMSAAQuality, true);
-                    }
-                    else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                    {
-                        pattern = hook::pattern("C7 44 24 ? ? ? ? ? BF ? ? ? ? C7 44 24 ? ? ? ? ? E8 ? ? ? ? 83 C4 ? 84 C0 74");
-                        injector::WriteMemory(pattern.get_first(4), nReflectionMSAAQuality, true);
-
-                        pattern = hook::pattern("89 5C 24 ? BF ? ? ? ? C7 44 24");
-                        injector::MakeNOP(pattern.get_first(0), 4, true);
-                        static auto CMirrors_Init_Hook = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
-                        {
-                            *(int*)(regs.esp + 0x54 - 0x2C) = nReflectionMSAAQuality;
-                        });
-                    }
-
-                    // Water
-                    pattern = hook::pattern("C7 44 24 ? ? ? ? ? C7 44 24 ? ? ? ? ? 8B 01 6A ? 68 ? ? ? ? FF 50 ? 8B 0D ? ? ? ? 89 44 24");
-                    if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-                    {
-                        injector::WriteMemory(pattern.get_first(4), nReflectionMSAAQuality, true);
-                    }
-                    else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                    {
-                        pattern = hook::pattern("89 5C 24 ? C7 44 24 ? ? ? ? ? 8B 11 8B 52 ? 6A ? 68 ? ? ? ? FF D2 8B 0D ? ? ? ? 8D 54 24");
-                        injector::MakeNOP(pattern.get_first(0), 4, true);
-                        static auto CViewport3DScene_CreateRenderPhases_Hook1 = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
-                        {
-                            *(int*)(regs.esp + 0xB8 - 0x80) = nReflectionMSAAQuality;
-                        });
-                    }
-
-                    // Paraboloid
-                    pattern = hook::pattern("C7 44 24 ? ? ? ? ? 78 ? D3 E6 EB ? BE");
-                    if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-                    {
-                        injector::WriteMemory(pattern.get_first(4), nReflectionMSAAQuality, true);
-                    }
-                    else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                    {
-                        pattern = hook::pattern("89 5C 24 ? 7C ? BE");
-                        injector::MakeNOP(pattern.get_first(0), 4, true);
-                        static auto CViewport3DScene_CreateRenderPhases_Hook2 = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
-                        {
-                            *(int*)(regs.esp + 0xA8 - 0x80) = nReflectionMSAAQuality;
-                        });
-                    }
-
-                    pattern = find_pattern("80 3D ? ? ? ? ? 57 8B F9 75 ? 80 3D", "80 3D ? ? ? ? ? 55 8B E9 75 ? 80 3D");
-                    static auto CRenderPhaseReflection_BuildDrawList_Hook1 = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
-                    {
-                        bDrawReflections = false;
-                    });
-
-                    pattern = find_pattern("C3 53 55 56 6A", "C3 56 57 6A ? 6A ? 89 2D");
-                    static auto CRenderPhaseReflection_BuildDrawList_Hook2 = safetyhook::create_mid(pattern.get_first(1), [](SafetyHookContext& regs)
-                    {
-                        bDrawReflections = true;
-                    });
-
-                    pattern = find_pattern("C6 05 ? ? ? ? ? 8B 97", "C6 05 ? ? ? ? ? 8B 8E ? ? ? ? 85 C9");
-                    g_bRenderInteriorReflection = *pattern.get_first<bool*>(2);
-
-                    // Skip game's reflection mip and blur pass (Exterior & interior)
-                    pattern = find_pattern("0F 8E ? ? ? ? 8D 49 ? 6A ? 6A", "0F 8E ? ? ? ? EB ? 8D 49 ? 6A ? 6A");
-                    injector::WriteMemory<uint16_t>(pattern.get_first(0), 0xE990, true);
-
-                    pattern = hook::pattern("0F 8E ? ? ? ? C7 44 24 ? ? ? ? ? 6A");
-                    injector::WriteMemory<uint16_t>(pattern.get_first(0), 0xE990, true);
-
-                    // Our custom reflection mip and blur pass to work around MSAA/mip problem
-                    CRenderPhaseDeferredLighting_SceneToGBuffer::OnBuildRenderList() += []()
-                    {
-                        Init();
-
-                        auto mBeforeGBufferCB = new T_CB_Generic_NoArgs(OnBeforeGBuffer);
-                        if (mBeforeGBufferCB)
-                            mBeforeGBufferCB->Append();
-                    };
+                    injector::WriteMemory(pattern.count(2).get(0).get<void*>(4), nReflectionMSAAQuality, true);
+                    injector::WriteMemory(pattern.count(2).get(1).get<void*>(4), nReflectionMSAAQuality, true);
                 }
+                else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                {
+                    pattern = hook::pattern("C7 44 24 ? ? ? ? ? BF ? ? ? ? C7 44 24 ? ? ? ? ? E8 ? ? ? ? 83 C4 ? 84 C0 74");
+                    injector::WriteMemory(pattern.get_first(4), nReflectionMSAAQuality, true);
+
+                    pattern = hook::pattern("89 5C 24 ? BF ? ? ? ? C7 44 24");
+                    injector::MakeNOP(pattern.get_first(0), 4, true);
+                    static auto CMirrors_Init_Hook = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
+                    {
+                        *(int*)(regs.esp + 0x54 - 0x2C) = nReflectionMSAAQuality;
+                    });
+                }
+
+                // Water
+                pattern = hook::pattern("C7 44 24 ? ? ? ? ? C7 44 24 ? ? ? ? ? 8B 01 6A ? 68 ? ? ? ? FF 50 ? 8B 0D ? ? ? ? 89 44 24");
+                if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+                {
+                    injector::WriteMemory(pattern.get_first(4), nReflectionMSAAQuality, true);
+                }
+                else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                {
+                    pattern = hook::pattern("89 5C 24 ? C7 44 24 ? ? ? ? ? 8B 11 8B 52 ? 6A ? 68 ? ? ? ? FF D2 8B 0D ? ? ? ? 8D 54 24");
+                    injector::MakeNOP(pattern.get_first(0), 4, true);
+                    static auto CViewport3DScene_CreateRenderPhases_Hook1 = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
+                    {
+                        *(int*)(regs.esp + 0xB8 - 0x80) = nReflectionMSAAQuality;
+                    });
+                }
+
+                // Paraboloid
+                pattern = hook::pattern("C7 44 24 ? ? ? ? ? 78 ? D3 E6 EB ? BE");
+                if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+                {
+                    injector::WriteMemory(pattern.get_first(4), nReflectionMSAAQuality, true);
+                }
+                else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                {
+                    pattern = hook::pattern("89 5C 24 ? 7C ? BE");
+                    injector::MakeNOP(pattern.get_first(0), 4, true);
+                    static auto CViewport3DScene_CreateRenderPhases_Hook2 = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
+                    {
+                        *(int*)(regs.esp + 0xA8 - 0x80) = nReflectionMSAAQuality;
+                    });
+                }
+
+                pattern = find_pattern("80 3D ? ? ? ? ? 57 8B F9 75 ? 80 3D", "80 3D ? ? ? ? ? 55 8B E9 75 ? 80 3D");
+                static auto CRenderPhaseReflection_BuildDrawList_Hook1 = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
+                {
+                    bDrawReflections = false;
+                });
+
+                pattern = find_pattern("C3 53 55 56 6A", "C3 56 57 6A ? 6A ? 89 2D");
+                static auto CRenderPhaseReflection_BuildDrawList_Hook2 = safetyhook::create_mid(pattern.get_first(1), [](SafetyHookContext& regs)
+                {
+                    bDrawReflections = true;
+                });
+
+                pattern = find_pattern("C6 05 ? ? ? ? ? 8B 97", "C6 05 ? ? ? ? ? 8B 8E ? ? ? ? 85 C9");
+                g_bRenderInteriorReflection = *pattern.get_first<bool*>(2);
+
+                // Skip game's reflection mip and blur pass (Exterior & interior)
+                pattern = find_pattern("0F 8E ? ? ? ? 8D 49 ? 6A ? 6A", "0F 8E ? ? ? ? EB ? 8D 49 ? 6A ? 6A");
+                injector::WriteMemory<uint16_t>(pattern.get_first(0), 0xE990, true);
+
+                pattern = hook::pattern("0F 8E ? ? ? ? C7 44 24 ? ? ? ? ? 6A");
+                injector::WriteMemory<uint16_t>(pattern.get_first(0), 0xE990, true);
+
+                // Our custom reflection mip and blur pass to work around MSAA/mip problem
+                CRenderPhaseDeferredLighting_SceneToGBuffer::OnBuildRenderList() += []()
+                {
+                    Init();
+
+                    auto mBeforeGBufferCB = new T_CB_Generic_NoArgs(OnBeforeGBuffer);
+                    if (mBeforeGBufferCB)
+                        mBeforeGBufferCB->Append();
+                };
             }
         };
     }

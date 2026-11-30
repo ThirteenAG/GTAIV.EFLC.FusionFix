@@ -1,9 +1,9 @@
-// Native draw layouts and effect passes for the startup shader preparation prototype.
+// Effect passes and representative draw layouts for startup shader preparation.
 #pragma once
 
 namespace ShaderWarmUp::IntroProfiles
 {
-    // Sorted effect passes for the generic startup draws. Model-specific profiles follow separately.
+    // Keep the generic passes sorted for binary search in DrawStartupBatch.
     constexpr std::string_view GenericPasses[] = {
         "cascadeConvert.fxc:convert:0",
         "cascadeConvert.fxc:convert:1",
@@ -4634,7 +4634,7 @@ namespace ShaderWarmUp::IntroProfiles
             { { D3DRS_ALPHATESTENABLE, TRUE }, { D3DRS_ALPHABLENDENABLE, TRUE } },
             { { 0, D3DFMT_DXT1, WrapAniso4 }, { 1, D3DFMT_DXT1, WrapAniso4 }, { 2, D3DFMT_DXT1, WrapLinear4 }, { 10, D3DFMT_A8R8G8B8, ClampLinear4 }, { 13, D3DFMT_R32F, ClampPointMipNone4 }, { 15, D3DFMT_D24X8, ClampLinearMipNone4 } } },
 
-        // Shadow casters on the NULL color target and materials sampled during the opening cutscenes.
+        // Shadow passes using a NULL color target and a D24X8 depth surface.
         { "cascadeConvert.fxc:convert:0", Static, 36, ShadowNullDepth24, D3DPT_TRIANGLELIST, false,
             { { D3DRS_ZENABLE, FALSE }, { D3DRS_ZWRITEENABLE, FALSE }, { D3DRS_CULLMODE, D3DCULL_NONE }, { D3DRS_SCISSORTESTENABLE, TRUE }, { D3DRS_DESTBLENDALPHA, D3DBLEND_INVSRCALPHA } },
             {} },

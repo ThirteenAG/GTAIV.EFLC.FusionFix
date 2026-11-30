@@ -2,8 +2,8 @@ module;
 
 #include <common.hxx>
 #include <concepts>
+#include <memory>
 #include <mutex>
-#include <span>
 #include <set>
 #include <unordered_set>
 #include <unordered_map>
@@ -61,9 +61,8 @@ int GetFusionShaderID(T pShader)
     return -1;
 }
 
-// Prepare the shared effect library after the logos, while CApp::UpdateLoop still pumps the native loading loop.
-// D3D9 needs draws to warm the driver. These representative layouts and targets do not cover every model layout
-// or graphics-setting combination; effects loaded later retain the normal loading-screen warm-up.
+// After the logos, draw shared effects with representative vertex layouts and render targets.
+// Later loading screens prepare shader pairs from newly loaded effects.
 #include "shaderwarmupprofiles.hpp"
 
 namespace ShaderWarmUp
@@ -109,7 +108,6 @@ namespace ShaderWarmUp
 
     enum class Startup { Waiting, Preparing, Complete };
     std::atomic<Startup> startup{ Startup::Waiting };
-    bool startupEnabled{};
     IDirect3DQuery9* completion{};
     std::atomic<uint64_t> started{};
     uint64_t submitted{}, succeeded{}, failed{}, collected{};
@@ -172,7 +170,7 @@ namespace ShaderWarmUp
         }
         void SaveFrames()
         {
-            // Export outside the measured gameplay interval, including on a normal exit.
+            // Buffer frame samples so writing the log does not affect the measured intervals.
             std::lock_guard lock(framesLock);
             if (frames.empty() || framesPath.empty()) return;
             std::ofstream out(framesPath, std::ios::app);
@@ -322,7 +320,7 @@ namespace ShaderWarmUp
             framesPath = folder / (name + ".frames.csv");
             frames.reserve(20000);
             captureStartupFrames = std::filesystem::is_regular_file(folder / L"capture-startup.txt", error);
-            Trace("run", std::format("prototype=6 build={} mode_requested={} capture={} driver_cache_state=unknown", rsc_GitSHA1, SettingsPlugin().Get("MAIN.ShaderPrecompile"), captureStartupFrames));
+            Trace("run", std::format("build={} mode_requested={} capture={} driver_cache_state=unknown", rsc_GitSHA1, SettingsPlugin().Get("MAIN.ShaderPrecompile"), captureStartupFrames));
             auto image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
             auto header = reinterpret_cast<IMAGE_NT_HEADERS*>(image + reinterpret_cast<IMAGE_DOS_HEADER*>(image)->e_lfanew);
             Trace("game_image", std::format("timestamp={:X} image_size={:X}", header->FileHeader.TimeDateStamp, header->OptionalHeader.SizeOfImage));
@@ -359,19 +357,17 @@ namespace ShaderWarmUp
         }
     }
 
-    // Opt-in pixel diagnostics. Read the loading target directly after the text, then the swap-chain
-    // back buffer at the end of the frame, so a later pass replacing the image is visible.
-    void CaptureStartupSurface(IDirect3DDevice9* device, const char* label, bool backBuffer)
+    void CaptureStartupSurface(IDirect3DDevice9* device, const char* label)
     {
         static auto save = reinterpret_cast<decltype(&D3DXSaveSurfaceToFileW)>(GetProcAddress(GetD3DX9_43DLL(), "D3DXSaveSurfaceToFileW"));
         IDirect3DSurface9* surface{};
-        auto hr = backBuffer ? device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &surface) : device->GetRenderTarget(0, &surface);
+        auto hr = device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &surface);
         D3DSURFACE_DESC desc{};
         if (SUCCEEDED(hr))
         {
             surface->GetDesc(&desc);
             auto file = Diagnostics::framesPath;
-            file.replace_extension(); // remove both .csv and .frames to share the run's basename
+            file.replace_extension(); // Replace the .frames.csv suffix with the capture label.
             file.replace_extension(std::string(label) + ".png");
             hr = save ? save(file.c_str(), D3DXIFF_PNG, surface, nullptr, nullptr) : E_NOINTERFACE;
             surface->Release();
@@ -379,7 +375,6 @@ namespace ShaderWarmUp
         Diagnostics::Trace("startup_capture", std::format("stage={} width={} height={} format={} hr={:08X}",
             label, desc.Width, desc.Height, static_cast<int>(desc.Format), static_cast<uint32_t>(hr)), true);
     }
-
 
     void CaptureStartupFrame()
     {
@@ -395,7 +390,7 @@ namespace ShaderWarmUp
             if (sample < 8 && GetTickCount64() >= nextCapture)
             {
                 auto name = std::format("loading-backbuffer-{}", sample++);
-                CaptureStartupSurface(device, name.c_str(), true);
+                CaptureStartupSurface(device, name.c_str());
                 nextCapture = GetTickCount64() + 600;
             }
         }
@@ -403,13 +398,13 @@ namespace ShaderWarmUp
         if (!firstMenu)
         {
             firstMenu = true;
-            CaptureStartupSurface(device, "menu-first", true);
+            CaptureStartupSurface(device, "menu-first");
             firstMenuTick = GetTickCount64();
         }
         else if (GetTickCount64() - firstMenuTick >= 1000)
         {
             done = true;
-            CaptureStartupSurface(device, "menu-settled", true);
+            CaptureStartupSurface(device, "menu-settled");
         }
     }
 
@@ -561,19 +556,18 @@ namespace ShaderWarmUp
             Device->CreateStateBlock(D3DSBT_ALL, &Block);
             if (!Block)
                 return;
-            // The warm-up replaces the full SM3 constant banks. Preserve them across the
-            // state-block apply as well; the front end can reuse constants set before loading.
+            // The front end reuses constants set before loading. Restore both SM3 constant banks after applying the state block.
             if (FAILED(Device->GetVertexShaderConstantF(0, vertexConstants.data(), 256)) ||
-                FAILED(Device->GetPixelShaderConstantF(0, pixelConstants.data(), 224)))
+                FAILED(Device->GetPixelShaderConstantF(0, pixelConstants.data(), 224)) ||
+                FAILED(Device->GetViewport(&Viewport)) || FAILED(Device->GetRenderTarget(0, &Targets[0])))
             {
                 Block->Release();
                 Block = nullptr;
                 return;
             }
-            for (DWORD i = 0; i < 4; i++)
+            for (DWORD i = 1; i < 4; i++)
                 Device->GetRenderTarget(i, &Targets[i]);
             Device->GetDepthStencilSurface(&Depth);
-            Device->GetViewport(&Viewport);
         }
         ~SavedState()
         {
@@ -597,7 +591,7 @@ namespace ShaderWarmUp
         }
     };
 
-    // Only scratch resources are bound while the driver sees each scene layout for the first time.
+    // Scratch geometry, textures and targets for material draws during preload.
     struct IntroDraws
     {
         template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
@@ -771,8 +765,7 @@ namespace ShaderWarmUp
         }
     };
 
-
-    // A declaration matching every declared vertex input, rather than the loading screen's XYZ declaration.
+    // Build the generic draw layout from the vertex shader input semantics.
     HRESULT DrawPair(IDirect3DDevice9* device, const Pair& pair, IDirect3DSurface9** targets, IDirect3DSurface9* hdr)
     {
         UINT size = 0;
@@ -860,8 +853,7 @@ namespace ShaderWarmUp
         return S_OK;
     }
 
-    HRESULT Batch(IDirect3DDevice9* device, bool firstGame,
-        std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max())
+    HRESULT DrawStartupBatch(IDirect3DDevice9* device, std::chrono::steady_clock::time_point deadline)
     {
         SavedState saved(device);
         if (!saved.Block) return E_FAIL;
@@ -901,20 +893,19 @@ namespace ShaderWarmUp
             device->SetPixelShaderConstantF(0, constants.data(), 224);
             Pair pair;
             IntroDraws introDraws;
-            for (uint32_t i = 0; (firstGame || i < nFramePairs) && Next(pair); i++)
+            for (uint32_t i = 0; i < nFramePairs && Next(pair); i++)
             {
                 auto pass = std::string_view(pair.Name);
                 pass.remove_prefix(pass.find_last_of('/') + 1);
-                // The post-FX hook reuses this vertex shader. The shared effect can be loaded twice.
-                if (startup == Startup::Preparing && pass == "rage_postfx.fxc:GTACompositePostFx:27")
+                // Queue the optional screen passes once, using the composite pass's vertex shader.
+                if (pass == "rage_postfx.fxc:GTACompositePostFx:27")
                 {
                     if (auto prepare = preparePostFxDraws.exchange(nullptr)) prepare(device, pair.pVertexShader);
                     if (auto prepare = prepareReflectionDraw.exchange(nullptr)) prepare(device);
                 }
                 const auto drawsBefore = succeeded;
                 HRESULT draw;
-                if (pass.starts_with("FusionFix.") || (startup == Startup::Preparing &&
-                    !std::binary_search(std::begin(IntroProfiles::GenericPasses), std::end(IntroProfiles::GenericPasses), pass)))
+                if (!std::binary_search(std::begin(IntroProfiles::GenericPasses), std::end(IntroProfiles::GenericPasses), pass))
                 {
                     draw = device->SetVertexShader(pair.pVertexShader);
                     if (SUCCEEDED(draw)) draw = device->SetPixelShader(pair.pPixelShader);
@@ -957,7 +948,7 @@ namespace ShaderWarmUp
                     result = draw;
                     break;
                 }
-                if (deadline != std::chrono::steady_clock::time_point::max() && std::chrono::steady_clock::now() >= deadline)
+                if (std::chrono::steady_clock::now() >= deadline)
                     break;
             }
         }
@@ -969,79 +960,12 @@ namespace ShaderWarmUp
         return result;
     }
 
-#include "probe.inc"
-#include "runtime.inc"
-    namespace Cadence
-    {
-        struct Event { int64_t qpc; uint32_t tid; uint16_t id, phase; };
-        static_assert(sizeof(Event) == 16);
-        Event events[1u << 19];
-        std::mutex lock;
-        unsigned count{};
-        uint64_t stopAt{};
-        bool saved{};
-        IDirect3DSwapChain9* gameChain{}; SafetyHookInline endHook, presentHook;
-        void Mark(uint16_t id)
-        {
-            auto phase = startup.load();
-            if (phase == Startup::Waiting || (id != 2 && id != 20)) return;
-            std::lock_guard guard(lock);
-            if (saved) return;
-            const auto now = Diagnostics::Tick();
-            if (phase == Startup::Complete && !stopAt) stopAt = now + 12 * Diagnostics::frequency.QuadPart;
-            if (count == std::size(events) || (stopAt && now >= stopAt))
-            {
-                saved = true;
-                wchar_t folder[MAX_PATH]{};
-                if (GetEnvironmentVariableW(L"IV_DRIVE_OUTPUT", folder, MAX_PATH))
-                {
-                    std::ofstream file(std::filesystem::path(folder) / "cadence.bin", std::ios::binary);
-                    file.write(reinterpret_cast<const char*>(events), count * sizeof(Event));
-                }
-                return;
-            }
-            events[count++] = {static_cast<int64_t>(now), GetCurrentThreadId(), id, static_cast<uint16_t>(phase)};
-        }
-        HRESULT WINAPI End(IDirect3DDevice9* dev)
-        {
-            if(dev!=Probe::main)return endHook.unsafe_stdcall<HRESULT>(dev); Mark(13); auto hr = endHook.unsafe_stdcall<HRESULT>(dev); Mark(14); return hr;
-        }
-        HRESULT WINAPI Present(IDirect3DDevice9* dev,const RECT* src,const RECT* dst,HWND wnd,const RGNDATA* dirty)
-        {
-            Mark(15); auto hr = presentHook.stdcall<HRESULT>(dev,src,dst,wnd,dirty); Mark(16); return hr;
-        }
-        SafetyHookInline swapHook, exHook, beginHook, getDataHook;
-        HRESULT WINAPI SwapPresent(IDirect3DSwapChain9* chain, const RECT* src, const RECT* dst, HWND wnd, const RGNDATA* dirty,DWORD flags)
-        { if(chain!=gameChain)return swapHook.unsafe_stdcall<HRESULT>(chain,src,dst,wnd,dirty,flags); Caption::NativeColor(); Mark(19); auto hr=swapHook.unsafe_stdcall<HRESULT>(chain,src,dst,wnd,dirty,flags); Mark(20); Caption::FrontColor(); return hr; }
-        HRESULT WINAPI ExPresent(IDirect3DDevice9Ex* dev, const RECT* src, const RECT* dst, HWND wnd, const RGNDATA* dirty,DWORD flags)
-        { Mark(21); auto hr=exHook.stdcall<HRESULT>(dev,src,dst,wnd,dirty,flags); Mark(22); return hr; }
-        HRESULT WINAPI Begin(IDirect3DDevice9* dev)
-        { Mark(23); auto hr=beginHook.stdcall<HRESULT>(dev); Mark(24); return hr; }
-        HRESULT WINAPI GetData(IDirect3DQuery9* query,void* data,DWORD len,DWORD flags)
-        {
-            if (startup.load()!=Startup::Preparing) return getDataHook.stdcall<HRESULT>(query,data,len,flags);
-            Mark(25); auto hr=getDataHook.stdcall<HRESULT>(query,data,len,flags); Mark(26); return hr;
-        }
-        void Bind(IDirect3DDevice9* dev){
-            static bool installed{};
-            if(installed)return;
-            installed=true;
-            Caption::Bind(dev);
-            IDirect3DSwapChain9* chain{};
-            auto methods=*reinterpret_cast<void***>(dev);
-            if(SUCCEEDED(dev->GetSwapChain(0,&chain))){
-                gameChain=chain;
-                swapHook=safetyhook::create_inline((*reinterpret_cast<void***>(chain))[3], SwapPresent);
-                chain->Release();
-            }
-            endHook=safetyhook::create_inline(methods[42],End);
-            Diagnostics::Trace("cadence_methods",std::format("end={} swap={} hz={}",bool(endHook),bool(swapHook),Diagnostics::frequency.QuadPart),true);
-        }
-        struct ExitDraw { ~ExitDraw(){ Mark(10); } };
-    }
+#include "shaderpreloadcaption.hpp"
+
     void Finish(const char* reason)
     {
         Caption::Stop();
+        KnownVariants.clear();
         if (completion) { completion->Release(); completion = nullptr; }
         Diagnostics::Trace("startup_finished", std::format("reason={} elapsed_ms={} last_error={:08X} qpc={} hz={}", reason,
             GetTickCount64() - started, static_cast<uint32_t>(lastError), Diagnostics::Tick(), Diagnostics::frequency.QuadPart), true);
@@ -1058,7 +982,6 @@ namespace ShaderWarmUp
 
     void DrawPreparationScreen(SafetyHookContext& regs)
     {
-        Cadence::Mark(1);
         if (PreparationCaptionDue() && *loadingCaptionIndex < *menuItemCount && *subtitleIndex < *menuItemCount &&
             loadingMenuItems[*loadingCaptionIndex] && loadingMenuItems[*subtitleIndex])
         {
@@ -1070,7 +993,6 @@ namespace ShaderWarmUp
 
     void SetPreparationCaption(SafetyHookContext& regs)
     {
-        Cadence::Mark(2);
         if (!PreparationCaptionDue()) return;
         Caption::CaptionFrame();
         // LoadingRenderFunction already saved the menu item's previous text. Join its normal assignment path.
@@ -1128,13 +1050,10 @@ namespace ShaderWarmUp
     {
         auto device = RageDirect3DDevice9::m_pRealDevice ? *RageDirect3DDevice9::m_pRealDevice : nullptr;
         if (!device) return;
-        Cadence::Bind(device);
-        Cadence::Mark(3); Cadence::ExitDraw leave;
         LARGE_INTEGER now{}, frequency{};
         QueryPerformanceCounter(&now);
         QueryPerformanceFrequency(&frequency);
         auto loading = (CMenuManager::bLoadscreenShown && *CMenuManager::bLoadscreenShown) || bLoadingShown;
-        Cadence::Mark(4);
         Diagnostics::ObserveFrame(device, loading, CMenuManager::m_MenuActive && *CMenuManager::m_MenuActive);
         if (loading && !bLoading)
         {
@@ -1153,7 +1072,7 @@ namespace ShaderWarmUp
         bLoading = loading;
         nLastFrame = now.QuadPart;
         bDrewLastFrame = false;
-        Cadence::Mark(5); Collect(); Cadence::Mark(6);
+        Collect();
         if (startup == Startup::Waiting) return;
 
         if (startup == Startup::Preparing)
@@ -1189,9 +1108,7 @@ namespace ShaderWarmUp
             auto before = submitted;
             auto batchTick = Diagnostics::Tick();
             // Yield to the loading loop between passes when a cold driver takes longer to compile them.
-            Cadence::Mark(7);
-            auto result = Batch(device, false, std::chrono::steady_clock::now() + std::chrono::milliseconds(4));
-            Cadence::Mark(8);
+            auto result = DrawStartupBatch(device, std::chrono::steady_clock::now() + std::chrono::milliseconds(4));
             Diagnostics::Trace("warmup_batch", std::format("phase=startup passes={} cpu_ms={:.3f}", submitted - before,
                 Diagnostics::Milliseconds(Diagnostics::Tick() - batchTick)));
             Diagnostics::PollFence(device);
@@ -1273,10 +1190,9 @@ namespace ShaderWarmUp
     void Install()
     {
         Diagnostics::Init();
-        Probe::Early();
         auto effect = hook::pattern("81 EC 04 01 00 00 53 55 56 57 8B F9 E8 ? ? ? ? 8B 9C 24 18 01 00 00 85 DB 0F 84");
         auto shader = hook::pattern("81 EC 04 04 00 00 53 56 57 8B F1 E8 ? ? ? ? 8B 9C 24 14 04 00 00 53 8D 4E 14 C7 06");
-        if (effect.size() != 1 || shader.size() != 1) return; // Complete Edition; legacy warm-up is unchanged.
+        if (effect.size() != 1 || shader.size() != 1) return; // Complete Edition effect and material hooks.
         auto dll = GetD3DX9_43DLL();
         GetInputSemantics = reinterpret_cast<decltype(GetInputSemantics)>(GetProcAddress(dll, "D3DXGetShaderInputSemantics"));
         GetOutputSemantics = reinterpret_cast<decltype(GetOutputSemantics)>(GetProcAddress(dll, "D3DXGetShaderOutputSemantics"));
@@ -1297,7 +1213,7 @@ namespace ShaderWarmUp
             return;
         }
         SettingsReader reader;
-        startupEnabled = GetInputSemantics && GetOutputSemantics && RenderStates && DefaultRenderStates &&
+        bool startupEnabled = GetInputSemantics && GetOutputSemantics && RenderStates && DefaultRenderStates &&
             reader.ReadInteger("MAIN", "ShaderPrecompile", 1) != 0;
         auto wait = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ? 80 3D");
         auto renderer = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D 44 24 1C 50 8D 86 E0 0F 00 00");
@@ -1325,8 +1241,8 @@ namespace ShaderWarmUp
         if (!artworkHook || !captionHook) startupEnabled = false;
         if (wait.size() == 1)
         {
-            // CApp::UpdateLoop: retain the post-logo wait while the render thread finishes the shared library.
-            // The cmp has executed; leave bDisplayingIntroScreens itself alone and only extend the loop branch.
+            // CApp::UpdateLoop has just tested bDisplayingIntroScreens. Clearing ZF keeps the loading loop
+            // running until the render thread finishes preparing the shared effects.
             static auto StartupWaitHook = safetyhook::create_mid(wait.get_first(16), [](SafetyHookContext& regs)
             {
                 static bool entered = false, logosDone = false;
@@ -1343,11 +1259,15 @@ namespace ShaderWarmUp
             if (!StartupWaitHook) startupEnabled = false;
         }
         else startupEnabled = false;
-        if (!startupEnabled) startup = Startup::Complete;
+        if (!startupEnabled)
+        {
+            artworkHook = {};
+            captionHook = {};
+            startup = Startup::Complete;
+        }
         Diagnostics::Trace("installed", std::format("startup={} wait={} artwork_hook={} caption_hook={} profiles=representative layout=FLOAT4",
             startupEnabled, wait.size(), bool(artworkHook), bool(captionHook)), true);
         FusionFix::onEndScene() += Draw;
-        FusionFix::onAfterEndScene() += [](){ Cadence::Mark(12); };
         if (Diagnostics::captureStartupFrames)
             FusionFix::onAfterEndScene() += CaptureStartupFrame;
         FusionFix::onBeforeReset() += []()
@@ -1996,4 +1916,3 @@ public:
         };
     };
 } Shaders;
-
