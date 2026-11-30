@@ -409,33 +409,40 @@ namespace ShaderWarmUp
     }
 
     SafetyHookInline shInitEffect, shLoadShader;
+    void RecordEffect(uintptr_t effect)
+    {
+        auto tick = Diagnostics::Tick();
+        uint64_t empty = 0;
+        Diagnostics::firstEffectTick.compare_exchange_strong(empty, tick);
+        Diagnostics::lastEffectTick = tick;
+        Diagnostics::effectLoads++;
+        std::lock_guard lock(Lock);
+        Effects.push_back(effect);
+    }
+
     bool __fastcall InitEffect(uintptr_t effect, void* edx, const char* name, int32_t path)
     {
         auto ret = shInitEffect.unsafe_fastcall<bool>(effect, edx, name, path);
-        if (ret)
-        {
-            auto tick = Diagnostics::Tick();
-            uint64_t empty = 0;
-            Diagnostics::firstEffectTick.compare_exchange_strong(empty, tick);
-            Diagnostics::lastEffectTick = tick;
-            Diagnostics::effectLoads++;
-            std::lock_guard lock(Lock);
-            Effects.push_back(effect);
-        }
+        if (ret) RecordEffect(effect);
         else Diagnostics::effectFailures++;
         return ret;
     }
 
     // rage::grmShaderFx::grmShaderFx(datResource&): InstanceData's effect at +0x18.
-    uintptr_t __fastcall LoadShader(uintptr_t shader, void* edx, void* resource)
+    void RecordMaterial(uintptr_t shader)
     {
-        auto ret = shLoadShader.unsafe_fastcall<uintptr_t>(shader, edx, resource);
         if (auto effect = *reinterpret_cast<uintptr_t*>(shader + 0x18))
         {
             std::lock_guard lock(Lock);
             if (Used.insert(effect).second)
                 UsedEffects.push_back(effect);
         }
+    }
+
+    uintptr_t __fastcall LoadShader(uintptr_t shader, void* edx, void* resource)
+    {
+        auto ret = shLoadShader.unsafe_fastcall<uintptr_t>(shader, edx, resource);
+        RecordMaterial(shader);
         return ret;
     }
 
@@ -991,12 +998,21 @@ namespace ShaderWarmUp
         }
     }
 
+    bool legacyPreload{};
+
     void SetPreparationCaption(SafetyHookContext& regs)
     {
         if (!PreparationCaptionDue()) return;
         Caption::CaptionFrame();
         // LoadingRenderFunction already saved the menu item's previous text. Join its normal assignment path.
-        regs.eax = reinterpret_cast<uintptr_t>(L"Precompiling Shaders...");
+        const auto text = reinterpret_cast<uintptr_t>(L"Precompiling Shaders...");
+        if (legacyPreload)
+        {
+            // Legacy pushes ECX as the text, then looks up the HUD component with EDX.
+            regs.ecx = text;
+            regs.edx = *loadingCaptionIndex;
+        }
+        else regs.eax = text;
         regs.eip = setLoadingCaption;
         static bool logged{};
         if (!logged)
@@ -1192,25 +1208,53 @@ namespace ShaderWarmUp
         Diagnostics::Init();
         auto effect = hook::pattern("81 EC 04 01 00 00 53 55 56 57 8B F9 E8 ? ? ? ? 8B 9C 24 18 01 00 00 85 DB 0F 84");
         auto shader = hook::pattern("81 EC 04 04 00 00 53 56 57 8B F1 E8 ? ? ? ? 8B 9C 24 14 04 00 00 53 8D 4E 14 C7 06");
-        if (effect.size() != 1 || shader.size() != 1) return; // Complete Edition effect and material hooks.
+        legacyPreload = effect.empty() && shader.empty();
+        if (legacyPreload)
+        {
+            // On legacy PC, EDI still holds the object on the successful return from grcEffect::Init
+            // and at the end of grmShaderFx::grmShaderFx(datResource&).
+            effect = hook::pattern("56 E8 ? ? ? ? 8B CE E8 ? ? ? ? 5F 5E 5D B0 01 5B 81 C4 0C 01 00 00 C2 08 00");
+            shader = hook::pattern("57 E8 ? ? ? ? 57 E8 ? ? ? ? 8B C7 81 C4 00 04 00 00 C2 04 00");
+        }
+        if (effect.size() != 1 || shader.size() != 1) return;
         auto dll = GetD3DX9_43DLL();
         GetInputSemantics = reinterpret_cast<decltype(GetInputSemantics)>(GetProcAddress(dll, "D3DXGetShaderInputSemantics"));
         GetOutputSemantics = reinterpret_cast<decltype(GetOutputSemantics)>(GetProcAddress(dll, "D3DXGetShaderOutputSemantics"));
 
         auto states = hook::pattern("53 55 8B E9 56 0F B7 5D 1C 33 F6 57 85 DB 7E ? 8B 45 18 8D 14 F0 8B 02 8B 3C 85");
         auto defaults = hook::pattern("8B 44 24 04 8B 54 24 08 56 8B 34 85 ? ? ? ? 89 14 85 ? ? ? ? 83 FE FF 74 ? A1");
+        if (legacyPreload)
+        {
+            states = hook::pattern("53 55 56 57 8B F8 0F B7 6F 1C 33 DB 85 ED 7E ? 8B 47 18 8B 0C D8 8B 0C 8D");
+            defaults = hook::pattern("8B 44 24 04 8B 0C 85 ? ? ? ? 83 F9 FF 8B 54 24 08 89 14 85 ? ? ? ? 74");
+        }
         if (states.size() == 1 && defaults.size() == 1)
         {
-            RenderStates = *states.get_first<const int32_t*>(27);
-            DefaultRenderStates = *defaults.get_first<const DWORD*>(19);
+            RenderStates = *states.get_first<const int32_t*>(legacyPreload ? 25 : 27);
+            DefaultRenderStates = *defaults.get_first<const DWORD*>(legacyPreload ? 21 : 19);
         }
-        shInitEffect = safetyhook::create_inline(effect.get_first(), InitEffect);
-        shLoadShader = safetyhook::create_inline(shader.get_first(), LoadShader);
-        if (!shInitEffect || !shLoadShader)
+        if (legacyPreload)
         {
-            shInitEffect = {}; shLoadShader = {};
-            Diagnostics::Trace("installation_failed", "effect_or_material_hook");
-            return;
+            static auto effectLoaded = safetyhook::create_mid(effect.get_first(13), [](SafetyHookContext& regs) { RecordEffect(regs.edi); });
+            static auto materialLoaded = safetyhook::create_mid(shader.get_first(12), [](SafetyHookContext& regs) { RecordMaterial(regs.edi); });
+            if (!effectLoaded || !materialLoaded)
+            {
+                effectLoaded = {};
+                materialLoaded = {};
+                Diagnostics::Trace("installation_failed", "legacy_effect_or_material_hook");
+                return;
+            }
+        }
+        else
+        {
+            shInitEffect = safetyhook::create_inline(effect.get_first(), InitEffect);
+            shLoadShader = safetyhook::create_inline(shader.get_first(), LoadShader);
+            if (!shInitEffect || !shLoadShader)
+            {
+                shInitEffect = {}; shLoadShader = {};
+                Diagnostics::Trace("installation_failed", "effect_or_material_hook");
+                return;
+            }
         }
         SettingsReader reader;
         bool startupEnabled = GetInputSemantics && GetOutputSemantics && RenderStates && DefaultRenderStates &&
@@ -1223,6 +1267,23 @@ namespace ShaderWarmUp
         auto assignCaption = hook::pattern("83 C4 08 8D 84 24 ? ? ? ? 8B 0D ? ? ? ? 50 8B 0C 8D ? ? ? ? E8 ? ? ? ? 8B 0D");
         auto subtitle = hook::pattern("8B 0D ? ? ? ? 55 8B 0C 8D ? ? ? ? 6A 01 6A 00 E8");
         auto menuItem = hook::pattern("A1 ? ? ? ? 8B 0C 85 ? ? ? ? 85 C9 75 ? 68 1C 05 00 00");
+        if (legacyPreload)
+        {
+            wait = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ? F6 D0");
+            renderer = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D 4C 24 1C 51 8D 96 E0 0F 00 00");
+            artwork = hook::pattern("55 8B EC 83 E4 F8 83 EC 20 53 55 56 33 ED 80 3D ? ? ? ? 00 57 0F 84");
+            if (renderer.size() == 1)
+            {
+                // The legal and episode loading callbacks contain similar HUD code. Match inside
+                // the LoadingRenderFunction that SetLoadingRenderFunction actually registers.
+                const auto callback = *renderer.get_first<uintptr_t>(22);
+                saveCaption = hook::make_range_pattern(callback, callback + 0x400, "8B 15 ? ? ? ? 8B 04 95 ? ? ? ? 6A FF 83 C0 6C 50 8D 8C 24");
+                selectCaption = hook::make_range_pattern(callback, callback + 0x400, "BE 02 00 00 00 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77");
+                assignCaption = hook::make_range_pattern(callback, callback + 0x400, "51 8B 0C 95 ? ? ? ? E8 ? ? ? ? A1 ? ? ? ? 8B 0C 85 ? ? ? ? 6A 01 6A 01");
+                subtitle = hook::make_range_pattern(callback, callback + 0x400, "8B 15 ? ? ? ? 8B 0C 95 ? ? ? ? 53 55 6A 01 6A 00 E8");
+            }
+            menuItem = hook::pattern("A1 ? ? ? ? 8B 04 85 ? ? ? ? 85 C0 75 ? 68 1C 05 00 00");
+        }
         static SafetyHookMid artworkHook, captionHook;
         if (startupEnabled && renderer.size() == 1 && artwork.size() == 1 && saveCaption.size() == 1 &&
             selectCaption.size() == 1 && assignCaption.size() == 1 && subtitle.size() == 1 && menuItem.size() == 1)
@@ -1230,12 +1291,12 @@ namespace ShaderWarmUp
             // SetLoadingRenderFunction registers this bound member function with the render thread.
             loadingRenderer = *renderer.get_first<uintptr_t>(10);
             loadingRenderFunction = *renderer.get_first<uintptr_t>(22);
-            loadingMenuItems = *saveCaption.get_first<void**>(10);
+            loadingMenuItems = *saveCaption.get_first<void**>(legacyPreload ? 9 : 10);
             subtitleIndex = *subtitle.get_first<const unsigned*>(2);
             menuItemCount = *menuItem.get_first<const unsigned*>(1);
-            loadingCaptionIndex = *saveCaption.get_first<const unsigned*>(1);
-            setLoadingCaption = reinterpret_cast<uintptr_t>(assignCaption.get_first(10));
-            captionHook = safetyhook::create_mid(selectCaption.get_first(), SetPreparationCaption);
+            loadingCaptionIndex = *saveCaption.get_first<const unsigned*>(legacyPreload ? 2 : 1);
+            setLoadingCaption = reinterpret_cast<uintptr_t>(assignCaption.get_first(legacyPreload ? 0 : 10));
+            captionHook = safetyhook::create_mid(selectCaption.get_first(legacyPreload ? 5 : 0), SetPreparationCaption);
             if (captionHook) artworkHook = safetyhook::create_mid(artwork.get_first(), DrawPreparationScreen);
         }
         if (!artworkHook || !captionHook) startupEnabled = false;
