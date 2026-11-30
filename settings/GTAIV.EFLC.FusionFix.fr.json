@@ -139,7 +139,7 @@
   "MAIN.MotionBlur.description": "Intensité du flou de mouvement.",
   "MAIN.RecoilFix": "Correctif du recul",
   "MAIN.RecoilFix.description": "Le recul au clavier et à la souris se comporte comme à la manette.",
-  "MAIN.ShaderPrecompile.description": "Prépare les shaders avant le menu principal dans la Complete Edition. Le démarrage peut prendre plus de temps, surtout au premier lancement, mais les effets peuvent apparaître avec moins de saccades en jeu.",
+  "MAIN.ShaderPrecompile.description": "Prépare les shaders avant le menu principal. Le démarrage peut prendre plus de temps, surtout au premier lancement, mais les effets peuvent apparaître avec moins de saccades en jeu.",
   "MAIN.SkipIntro.description": "Saute les logos et l'écran des mentions légales au lancement du jeu.",
   "MAIN.SkipMenu.description": "Charge la dernière sauvegarde au lancement du jeu au lieu d'afficher le menu principal.",
   "MISC.ActionCamera.description": "La caméra cinématique lors de l'escalade des clôtures et du vol de véhicules.",

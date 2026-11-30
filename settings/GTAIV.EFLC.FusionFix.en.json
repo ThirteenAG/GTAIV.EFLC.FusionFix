@@ -139,7 +139,7 @@
   "MAIN.MotionBlur.description": "Strength of the motion blur.",
   "MAIN.RecoilFix": "Recoil Fix",
   "MAIN.RecoilFix.description": "Recoil with keyboard and mouse behaves like with a controller.",
-  "MAIN.ShaderPrecompile.description": "Prepares shaders before the menu in Complete Edition. Startup may take longer, especially on the first launch, but effects can appear with less stutter during play.",
+  "MAIN.ShaderPrecompile.description": "Prepares shaders before the menu. Startup may take longer, especially on the first launch, but effects can appear with less stutter during play.",
   "MAIN.SkipIntro.description": "Skips the logos and the legal screen when the game starts.",
   "MAIN.SkipMenu.description": "Loads the last save when the game starts instead of showing the main menu.",
   "MISC.ActionCamera.description": "The cinematic camera when climbing fences and jacking cars.",

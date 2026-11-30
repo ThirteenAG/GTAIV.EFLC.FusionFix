@@ -1221,13 +1221,12 @@ namespace ShaderWarmUp
         GetInputSemantics = reinterpret_cast<decltype(GetInputSemantics)>(GetProcAddress(dll, "D3DXGetShaderInputSemantics"));
         GetOutputSemantics = reinterpret_cast<decltype(GetOutputSemantics)>(GetProcAddress(dll, "D3DXGetShaderOutputSemantics"));
 
-        auto states = hook::pattern("53 55 8B E9 56 0F B7 5D 1C 33 F6 57 85 DB 7E ? 8B 45 18 8D 14 F0 8B 02 8B 3C 85");
-        auto defaults = hook::pattern("8B 44 24 04 8B 54 24 08 56 8B 34 85 ? ? ? ? 89 14 85 ? ? ? ? 83 FE FF 74 ? A1");
-        if (legacyPreload)
-        {
-            states = hook::pattern("53 55 56 57 8B F8 0F B7 6F 1C 33 DB 85 ED 7E ? 8B 47 18 8B 0C D8 8B 0C 8D");
-            defaults = hook::pattern("8B 44 24 04 8B 0C 85 ? ? ? ? 83 F9 FF 8B 54 24 08 89 14 85 ? ? ? ? 74");
-        }
+        auto states = hook::pattern(legacyPreload
+            ? "53 55 56 57 8B F8 0F B7 6F 1C 33 DB 85 ED 7E ? 8B 47 18 8B 0C D8 8B 0C 8D"
+            : "53 55 8B E9 56 0F B7 5D 1C 33 F6 57 85 DB 7E ? 8B 45 18 8D 14 F0 8B 02 8B 3C 85");
+        auto defaults = hook::pattern(legacyPreload
+            ? "8B 44 24 04 8B 0C 85 ? ? ? ? 83 F9 FF 8B 54 24 08 89 14 85 ? ? ? ? 74"
+            : "8B 44 24 04 8B 54 24 08 56 8B 34 85 ? ? ? ? 89 14 85 ? ? ? ? 83 FE FF 74 ? A1");
         if (states.size() == 1 && defaults.size() == 1)
         {
             RenderStates = *states.get_first<const int32_t*>(legacyPreload ? 25 : 27);
@@ -1251,7 +1250,8 @@ namespace ShaderWarmUp
             shLoadShader = safetyhook::create_inline(shader.get_first(), LoadShader);
             if (!shInitEffect || !shLoadShader)
             {
-                shInitEffect = {}; shLoadShader = {};
+                shInitEffect = {};
+                shLoadShader = {};
                 Diagnostics::Trace("installation_failed", "effect_or_material_hook");
                 return;
             }
@@ -1259,45 +1259,47 @@ namespace ShaderWarmUp
         SettingsReader reader;
         bool startupEnabled = GetInputSemantics && GetOutputSemantics && RenderStates && DefaultRenderStates &&
             reader.ReadInteger("MAIN", "ShaderPrecompile", 1) != 0;
-        auto wait = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ? 80 3D");
-        auto renderer = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D 44 24 1C 50 8D 86 E0 0F 00 00");
-        auto artwork = hook::pattern("55 8B EC 83 E4 F8 83 EC 20 80 3D ? ? ? ? 00 53 55 56 57 0F 84");
-        auto saveCaption = hook::pattern("A1 ? ? ? ? 6A FF 8B 04 85 ? ? ? ? 83 C0 6C 50 8D 84 24 ? ? ? ? 50 89 5C 24 ? E8");
-        auto selectCaption = hook::pattern("84 DB 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77");
-        auto assignCaption = hook::pattern("83 C4 08 8D 84 24 ? ? ? ? 8B 0D ? ? ? ? 50 8B 0C 8D ? ? ? ? E8 ? ? ? ? 8B 0D");
-        auto subtitle = hook::pattern("8B 0D ? ? ? ? 55 8B 0C 8D ? ? ? ? 6A 01 6A 00 E8");
-        auto menuItem = hook::pattern("A1 ? ? ? ? 8B 0C 85 ? ? ? ? 85 C9 75 ? 68 1C 05 00 00");
-        if (legacyPreload)
-        {
-            wait = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ? F6 D0");
-            renderer = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D 4C 24 1C 51 8D 96 E0 0F 00 00");
-            artwork = hook::pattern("55 8B EC 83 E4 F8 83 EC 20 53 55 56 33 ED 80 3D ? ? ? ? 00 57 0F 84");
-            if (renderer.size() == 1)
-            {
-                // The legal and episode loading callbacks contain similar HUD code. Match inside
-                // the LoadingRenderFunction that SetLoadingRenderFunction actually registers.
-                const auto callback = *renderer.get_first<uintptr_t>(22);
-                saveCaption = hook::make_range_pattern(callback, callback + 0x400, "8B 15 ? ? ? ? 8B 04 95 ? ? ? ? 6A FF 83 C0 6C 50 8D 8C 24");
-                selectCaption = hook::make_range_pattern(callback, callback + 0x400, "BE 02 00 00 00 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77");
-                assignCaption = hook::make_range_pattern(callback, callback + 0x400, "51 8B 0C 95 ? ? ? ? E8 ? ? ? ? A1 ? ? ? ? 8B 0C 85 ? ? ? ? 6A 01 6A 01");
-                subtitle = hook::make_range_pattern(callback, callback + 0x400, "8B 15 ? ? ? ? 8B 0C 95 ? ? ? ? 53 55 6A 01 6A 00 E8");
-            }
-            menuItem = hook::pattern("A1 ? ? ? ? 8B 04 85 ? ? ? ? 85 C0 75 ? 68 1C 05 00 00");
-        }
+        auto wait = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ?");
+        auto renderer = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D ? 24 1C ? 8D ? E0 0F 00 00");
+        auto artwork = hook::pattern(legacyPreload
+            ? "55 8B EC 83 E4 F8 83 EC 20 53 55 56 33 ED 80 3D ? ? ? ? 00 57 0F 84"
+            : "55 8B EC 83 E4 F8 83 EC 20 80 3D ? ? ? ? 00 53 55 56 57 0F 84");
+        auto menuItem = hook::pattern(legacyPreload
+            ? "A1 ? ? ? ? 8B 04 85 ? ? ? ? 85 C0 75 ? 68 1C 05 00 00"
+            : "A1 ? ? ? ? 8B 0C 85 ? ? ? ? 85 C9 75 ? 68 1C 05 00 00");
         static SafetyHookMid artworkHook, captionHook;
-        if (startupEnabled && renderer.size() == 1 && artwork.size() == 1 && saveCaption.size() == 1 &&
-            selectCaption.size() == 1 && assignCaption.size() == 1 && subtitle.size() == 1 && menuItem.size() == 1)
+        if (startupEnabled && renderer.size() == 1 && artwork.size() == 1 && menuItem.size() == 1)
         {
-            // SetLoadingRenderFunction registers this bound member function with the render thread.
+            // CRenderThreadInterface::SetLoadingRenderFunction binds LoadingRenderFunction.
+            // Other loading callbacks contain the same HUD instructions.
             loadingRenderer = *renderer.get_first<uintptr_t>(10);
             loadingRenderFunction = *renderer.get_first<uintptr_t>(22);
-            loadingMenuItems = *saveCaption.get_first<void**>(legacyPreload ? 9 : 10);
-            subtitleIndex = *subtitle.get_first<const unsigned*>(2);
-            menuItemCount = *menuItem.get_first<const unsigned*>(1);
-            loadingCaptionIndex = *saveCaption.get_first<const unsigned*>(legacyPreload ? 2 : 1);
-            setLoadingCaption = reinterpret_cast<uintptr_t>(assignCaption.get_first(legacyPreload ? 0 : 10));
-            captionHook = safetyhook::create_mid(selectCaption.get_first(legacyPreload ? 5 : 0), SetPreparationCaption);
-            if (captionHook) artworkHook = safetyhook::create_mid(artwork.get_first(), DrawPreparationScreen);
+            auto findCaption = [](std::string_view pattern)
+            {
+                return hook::make_range_pattern(loadingRenderFunction, loadingRenderFunction + 0x400, pattern);
+            };
+            auto saveCaption = findCaption(legacyPreload
+                ? "8B 15 ? ? ? ? 8B 04 95 ? ? ? ? 6A FF 83 C0 6C 50 8D 8C 24"
+                : "A1 ? ? ? ? 6A FF 8B 04 85 ? ? ? ? 83 C0 6C 50 8D 84 24 ? ? ? ? 50 89 5C 24 ? E8");
+            auto selectCaption = findCaption(legacyPreload
+                ? "BE 02 00 00 00 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77"
+                : "84 DB 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77");
+            auto assignCaption = findCaption(legacyPreload
+                ? "51 8B 0C 95 ? ? ? ? E8 ? ? ? ? A1 ? ? ? ? 8B 0C 85 ? ? ? ? 6A 01 6A 01"
+                : "83 C4 08 8D 84 24 ? ? ? ? 8B 0D ? ? ? ? 50 8B 0C 8D ? ? ? ? E8 ? ? ? ? 8B 0D");
+            auto subtitle = findCaption(legacyPreload
+                ? "8B 15 ? ? ? ? 8B 0C 95 ? ? ? ? 53 55 6A 01 6A 00 E8"
+                : "8B 0D ? ? ? ? 55 8B 0C 8D ? ? ? ? 6A 01 6A 00 E8");
+            if (saveCaption.size() == 1 && selectCaption.size() == 1 && assignCaption.size() == 1 && subtitle.size() == 1)
+            {
+                loadingMenuItems = *saveCaption.get_first<void**>(legacyPreload ? 9 : 10);
+                subtitleIndex = *subtitle.get_first<const unsigned*>(2);
+                menuItemCount = *menuItem.get_first<const unsigned*>(1);
+                loadingCaptionIndex = *saveCaption.get_first<const unsigned*>(legacyPreload ? 2 : 1);
+                setLoadingCaption = reinterpret_cast<uintptr_t>(assignCaption.get_first(legacyPreload ? 0 : 10));
+                captionHook = safetyhook::create_mid(selectCaption.get_first(legacyPreload ? 5 : 0), SetPreparationCaption);
+                if (captionHook) artworkHook = safetyhook::create_mid(artwork.get_first(), DrawPreparationScreen);
+            }
         }
         if (!artworkHook || !captionHook) startupEnabled = false;
         if (wait.size() == 1)

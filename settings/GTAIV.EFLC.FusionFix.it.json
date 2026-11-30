@@ -139,7 +139,7 @@
   "MAIN.MotionBlur.description": "Intensità del motion blur.",
   "MAIN.RecoilFix": "Correzione rinculo",
   "MAIN.RecoilFix.description": "Il rinculo con tastiera e mouse si comporta come con il controller.",
-  "MAIN.ShaderPrecompile.description": "Prepara gli shader prima del menu principale nella Complete Edition. L’avvio può richiedere più tempo, soprattutto la prima volta, ma gli scatti alla prima comparsa degli effetti possono ridursi.",
+  "MAIN.ShaderPrecompile.description": "Prepara gli shader prima del menu principale. L’avvio può richiedere più tempo, soprattutto la prima volta, ma gli scatti alla prima comparsa degli effetti possono ridursi.",
   "MAIN.SkipIntro.description": "Salta i loghi e la schermata legale all'avvio del gioco.",
   "MAIN.SkipMenu.description": "All'avvio del gioco carica l'ultimo salvataggio invece di mostrare il menu principale.",
   "MISC.ActionCamera.description": "La telecamera cinematografica quando si scavalcano recinzioni e si rubano auto.",
