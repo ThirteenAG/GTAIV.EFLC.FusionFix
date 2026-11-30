@@ -12,8 +12,6 @@ module;
 #include <tuple>
 #include <chrono>
 #include <d3dx9.h>
-#include <d3dx9tex.h>
-#include <format>
 #include <wrl/client.h>
 #include <map>
 #include <initializer_list>
@@ -110,9 +108,6 @@ namespace ShaderWarmUp
     std::atomic<Startup> startup{ Startup::Waiting };
     IDirect3DQuery9* completion{};
     std::atomic<uint64_t> started{};
-    uint64_t submitted{}, succeeded{}, failed{}, collected{};
-    HRESULT lastError{};
-    std::ofstream log;
 
     uintptr_t loadingRenderer{}, loadingRenderFunction{}, setLoadingCaption{};
     void** loadingMenuItems{};
@@ -120,302 +115,9 @@ namespace ShaderWarmUp
     decltype(D3DXGetShaderInputSemantics)* GetInputSemantics{};
     decltype(D3DXGetShaderOutputSemantics)* GetOutputSemantics{};
 
-    namespace Diagnostics
-    {
-        LARGE_INTEGER frequency{}, origin{};
-        std::mutex logLock, framesLock;
-        std::filesystem::path framesPath;
-        bool captureStartupFrames{};
-        std::atomic<bool> startupReleased{};
-        std::atomic<uint64_t> effectLoads{}, effectFailures{}, firstEffectTick{}, lastEffectTick{}, gameUpdates{};
-        std::atomic<bool> appActive{ true };
-        IDirect3DQuery9* fence{};
-        uint64_t fenceSerial{}, completedSerial{};
-        bool fencePending{}, fenceUnavailable{}, deviceLogged{}, inLoading{}, menuSeen{}, worldActive{}, measuring{};
-        uint32_t segment{};
-        uint64_t updateBaseline{}, lastTick{}, segmentTick{};
-        double activeMs{};
-        struct Sample
-        {
-            uint32_t Segment;
-            int32_t Episode;
-            double SinceStart, Wall, Active, Interval;
-            uint64_t Effects, Collected, Submitted, Completed, Failures;
-        };
-        std::vector<Sample> frames;
-        bool frameHeader{}, sampleLimitLogged{};
-
-        uint64_t Tick()
-        {
-            LARGE_INTEGER tick{};
-            QueryPerformanceCounter(&tick);
-            return tick.QuadPart;
-        }
-        double Milliseconds(uint64_t ticks)
-        {
-            return 1000.0 * static_cast<double>(ticks) / static_cast<double>(frequency.QuadPart);
-        }
-        export void Trace(std::string_view event, std::string_view details = {}, bool flush = false)
-        {
-            if (!frequency.QuadPart) return;
-            auto time = Milliseconds(Tick() - origin.QuadPart);
-            std::lock_guard lock(logLock);
-            log << std::fixed << std::setprecision(3) << time << '\t' << event << '\t' << details << '\n';
-            if (flush) log.flush();
-        }
-        void Counters(std::string_view event, bool flush = false)
-        {
-            Trace(event, std::format("effects={} effect_failures={} collected={} submitted={} successful_draws={} failed={} completed_serial={}",
-                effectLoads.load(), effectFailures.load(), collected, submitted, succeeded, failed, completedSerial), flush);
-        }
-        void SaveFrames()
-        {
-            // Buffer frame samples so writing the log does not affect the measured intervals.
-            std::lock_guard lock(framesLock);
-            if (frames.empty() || framesPath.empty()) return;
-            std::ofstream out(framesPath, std::ios::app);
-            if (!out) return;
-            if (!frameHeader)
-            {
-                out << "segment,episode,since_start_ms,world_wall_ms,world_active_ms,frame_ms,effect_loads,collected_passes,submitted_passes,gpu_completed_serial,failures\n";
-                frameHeader = true;
-            }
-            out << std::fixed << std::setprecision(4);
-            for (auto& frame : frames)
-                out << frame.Segment << ',' << frame.Episode << ',' << frame.SinceStart << ',' << frame.Wall << ',' << frame.Active << ',' << frame.Interval
-                    << ',' << frame.Effects << ',' << frame.Collected << ',' << frame.Submitted << ',' << frame.Completed << ',' << frame.Failures << '\n';
-            frames.clear();
-        }
-        void DescribeDevice(IDirect3DDevice9* device, const char* event)
-        {
-            D3DDEVICE_CREATION_PARAMETERS creation{};
-            D3DADAPTER_IDENTIFIER9 adapter{};
-            D3DPRESENT_PARAMETERS present{};
-            IDirect3D9* d3d = nullptr;
-            if (SUCCEEDED(device->GetCreationParameters(&creation)) && SUCCEEDED(device->GetDirect3D(&d3d)))
-            {
-                d3d->GetAdapterIdentifier(creation.AdapterOrdinal, 0, &adapter);
-                d3d->Release();
-            }
-            IDirect3DSwapChain9* swap = nullptr;
-            if (SUCCEEDED(device->GetSwapChain(0, &swap)))
-            {
-                swap->GetPresentParameters(&present);
-                swap->Release();
-            }
-            Trace(event, std::format("gpu={} vendor={:X} device={:X} driver={:X} width={} height={} format={} samples={} interval={}",
-                adapter.Description, adapter.VendorId, adapter.DeviceId, adapter.DriverVersion.QuadPart,
-                present.BackBufferWidth, present.BackBufferHeight, static_cast<int>(present.BackBufferFormat),
-                static_cast<int>(present.MultiSampleType), present.PresentationInterval));
-        }
-        void PollFence(IDirect3DDevice9* device)
-        {
-            if (fenceUnavailable) return;
-            if (fencePending)
-            {
-                // Diagnostics never flush or wait for GPU completion during gameplay.
-                auto result = fence->GetData(nullptr, 0, 0);
-                if (result == S_FALSE) return;
-                fencePending = false;
-                if (FAILED(result))
-                {
-                    Trace("gpu_fence_error", std::format("hr={:08X}", static_cast<uint32_t>(result)));
-                    fence->Release(); fence = nullptr;
-                    fenceUnavailable = true;
-                    return;
-                }
-                completedSerial = fenceSerial;
-                Counters("gpu_fence_passed");
-            }
-            if (submitted == completedSerial) return;
-            if (!fence)
-            {
-                auto result = device->CreateQuery(D3DQUERYTYPE_EVENT, &fence);
-                if (FAILED(result))
-                {
-                    fenceUnavailable = true;
-                    Trace("gpu_fence_unavailable", std::format("hr={:08X}", static_cast<uint32_t>(result)));
-                    return;
-                }
-            }
-            if (SUCCEEDED(fence->Issue(D3DISSUE_END)))
-            {
-                fencePending = true;
-                fenceSerial = submitted;
-                Trace("gpu_fence_issued", std::format("submitted_serial={}", fenceSerial));
-            }
-        }
-        void ObserveFrame(IDirect3DDevice9* device, bool loading, bool menu)
-        {
-            auto tick = Tick();
-            if (!deviceLogged) { DescribeDevice(device, "device"); deviceLogged = true; }
-            PollFence(device);
-            if (loading != inLoading)
-            {
-                Counters(loading ? "loading_begin" : "loading_end");
-                if (loading)
-                {
-                    SaveFrames();
-                    worldActive = false;
-                    updateBaseline = gameUpdates;
-                }
-                inLoading = loading;
-            }
-            if (menu && !menuSeen) { Counters("frontend_seen", true); menuSeen = true; }
-            auto paused = (CTimer::ms_bUserPause && *CTimer::ms_bUserPause) || (CTimer::ms_bScriptPause && *CTimer::ms_bScriptPause);
-            if (loading || menu || paused || !appActive || startup == Startup::Preparing || gameUpdates == updateBaseline)
-            {
-                lastTick = 0;
-                return;
-            }
-            if (!worldActive)
-            {
-                segment++; worldActive = true; measuring = true; activeMs = 0.0; segmentTick = tick;
-                DescribeDevice(device, "world_device");
-                Counters("world_begin");
-                Trace("measurement_begin", std::format("segment={} episode={} window_active_ms=120000", segment, _dwCurrentEpisode ? *_dwCurrentEpisode : -1));
-            }
-            if (measuring && lastTick)
-            {
-                auto interval = Milliseconds(tick - lastTick);
-                activeMs += interval;
-                {
-                    std::lock_guard lock(framesLock);
-                    if (frames.size() < 500000)
-                        frames.push_back({ segment, _dwCurrentEpisode ? *_dwCurrentEpisode : -1, Milliseconds(tick - origin.QuadPart),
-                            Milliseconds(tick - segmentTick), activeMs, interval, effectLoads.load(), collected, submitted, completedSerial, failed });
-                    else if (!sampleLimitLogged) { Trace("sample_limit", "frame_limit=500000"); sampleLimitLogged = true; }
-                }
-                if (activeMs >= 120000.0)
-                {
-                    measuring = false;
-                    Trace("measurement_complete", std::format("segment={} active_ms={:.3f}", segment, activeMs));
-                    SaveFrames();
-                }
-            }
-            lastTick = tick;
-        }
-        void Reset()
-        {
-            if (fence) { fence->Release(); fence = nullptr; }
-            fencePending = false;
-            fenceUnavailable = false;
-            Trace("device_reset", std::format("submitted_serial={} completed_serial={}", submitted, completedSerial));
-            lastTick = 0;
-        }
-        void Init()
-        {
-            QueryPerformanceFrequency(&frequency);
-            QueryPerformanceCounter(&origin);
-            if (SettingsPlugin().CfgPath().empty()) return;
-            auto folder = SettingsPlugin().CfgPath().parent_path() / L"ShaderPreparationLogs";
-            std::error_code error;
-            std::filesystem::create_directories(folder, error);
-            if (error) return;
-            SYSTEMTIME time{};
-            GetSystemTime(&time);
-            auto name = std::format("{:04}{:02}{:02}-{:02}{:02}{:02}-{}", time.wYear, time.wMonth, time.wDay,
-                time.wHour, time.wMinute, time.wSecond, GetCurrentProcessId());
-            log.open(folder / (name + ".log"), std::ios::trunc);
-            framesPath = folder / (name + ".frames.csv");
-            frames.reserve(20000);
-            captureStartupFrames = std::filesystem::is_regular_file(folder / L"capture-startup.txt", error);
-            Trace("run", std::format("build={} mode_requested={} capture={} driver_cache_state=unknown", rsc_GitSHA1, SettingsPlugin().Get("MAIN.ShaderPrecompile"), captureStartupFrames));
-            auto image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-            auto header = reinterpret_cast<IMAGE_NT_HEADERS*>(image + reinterpret_cast<IMAGE_DOS_HEADER*>(image)->e_lfanew);
-            Trace("game_image", std::format("timestamp={:X} image_size={:X}", header->FileHeader.TimeDateStamp, header->OptionalHeader.SizeOfImage));
-            HMODULE module = nullptr;
-            if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&Init), &module))
-            {
-                image = reinterpret_cast<uintptr_t>(module);
-                header = reinterpret_cast<IMAGE_NT_HEADERS*>(image + reinterpret_cast<IMAGE_DOS_HEADER*>(image)->e_lfanew);
-                Trace("plugin_image", std::format("timestamp={:X} image_size={:X}", header->FileHeader.TimeDateStamp, header->OptionalHeader.SizeOfImage));
-            }
-            uint64_t hash = 14695981039346656037ull;
-            for (auto& setting : SettingsPlugin().GetDescription().settings)
-            {
-                if (setting.id == "MAIN.ShaderPrecompile") continue;
-                auto text = setting.id + "=" + SettingsPlugin().Get(setting.id);
-                for (auto byte : text) { hash ^= static_cast<uint8_t>(byte); hash *= 1099511628211ull; }
-                hash ^= '\n'; hash *= 1099511628211ull;
-                Trace("setting", text);
-            }
-            Trace("settings_fingerprint", std::format("fnv64={:016X} excludes=MAIN.ShaderPrecompile", hash));
-            FusionFix::onGameProcessEvent() += []() { gameUpdates++; };
-            FusionFix::onActivateApp() += [](bool active)
-            {
-                appActive = active;
-                Trace("application_active", active ? "active=1" : "active=0");
-            };
-            FusionFix::onExitEvent() += []()
-            {
-                SaveFrames();
-                Trace("normal_exit");
-                std::lock_guard lock(logLock);
-                log.flush();
-            };
-        }
-    }
-
-    void CaptureStartupSurface(IDirect3DDevice9* device, const char* label)
-    {
-        static auto save = reinterpret_cast<decltype(&D3DXSaveSurfaceToFileW)>(GetProcAddress(GetD3DX9_43DLL(), "D3DXSaveSurfaceToFileW"));
-        IDirect3DSurface9* surface{};
-        auto hr = device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &surface);
-        D3DSURFACE_DESC desc{};
-        if (SUCCEEDED(hr))
-        {
-            surface->GetDesc(&desc);
-            auto file = Diagnostics::framesPath;
-            file.replace_extension(); // Replace the .frames.csv suffix with the capture label.
-            file.replace_extension(std::string(label) + ".png");
-            hr = save ? save(file.c_str(), D3DXIFF_PNG, surface, nullptr, nullptr) : E_NOINTERFACE;
-            surface->Release();
-        }
-        Diagnostics::Trace("startup_capture", std::format("stage={} width={} height={} format={} hr={:08X}",
-            label, desc.Width, desc.Height, static_cast<int>(desc.Format), static_cast<uint32_t>(hr)), true);
-    }
-
-    void CaptureStartupFrame()
-    {
-        static bool firstMenu{}, done{};
-        static uint64_t firstMenuTick{};
-        if (done || Diagnostics::worldActive) { done = true; return; }
-        auto device = RageDirect3DDevice9::m_pRealDevice ? *RageDirect3DDevice9::m_pRealDevice : nullptr;
-        if (!device) return;
-        if (startup == Startup::Preparing)
-        {
-            static uint64_t nextCapture{};
-            static unsigned sample{};
-            if (sample < 8 && GetTickCount64() >= nextCapture)
-            {
-                auto name = std::format("loading-backbuffer-{}", sample++);
-                CaptureStartupSurface(device, name.c_str());
-                nextCapture = GetTickCount64() + 600;
-            }
-        }
-        if (!Diagnostics::startupReleased || !(CMenuManager::m_MenuActive && *CMenuManager::m_MenuActive)) return;
-        if (!firstMenu)
-        {
-            firstMenu = true;
-            CaptureStartupSurface(device, "menu-first");
-            firstMenuTick = GetTickCount64();
-        }
-        else if (GetTickCount64() - firstMenuTick >= 1000)
-        {
-            done = true;
-            CaptureStartupSurface(device, "menu-settled");
-        }
-    }
-
     SafetyHookInline shInitEffect, shLoadShader;
     void RecordEffect(uintptr_t effect)
     {
-        auto tick = Diagnostics::Tick();
-        uint64_t empty = 0;
-        Diagnostics::firstEffectTick.compare_exchange_strong(empty, tick);
-        Diagnostics::lastEffectTick = tick;
-        Diagnostics::effectLoads++;
         std::lock_guard lock(Lock);
         Effects.push_back(effect);
     }
@@ -424,7 +126,6 @@ namespace ShaderWarmUp
     {
         auto ret = shInitEffect.unsafe_fastcall<bool>(effect, edx, name, path);
         if (ret) RecordEffect(effect);
-        else Diagnostics::effectFailures++;
         return ret;
     }
 
@@ -499,7 +200,6 @@ namespace ShaderWarmUp
                     pair.pVertexShader->AddRef();
                     pair.pPixelShader->AddRef();
                     pairs.push_back(std::move(pair));
-                    collected++;
                 }
             }
         }
@@ -509,13 +209,6 @@ namespace ShaderWarmUp
                 First.insert(First.end(), std::make_move_iterator(it->second.begin()), std::make_move_iterator(it->second.end()));
                 Pairs.erase(it);
             }
-        if (!effects.empty())
-        {
-            Diagnostics::Counters("effects_collected");
-            Diagnostics::Trace("effect_load_span", std::format("first_ms={:.3f} last_ms={:.3f}",
-                Diagnostics::Milliseconds(Diagnostics::firstEffectTick - Diagnostics::origin.QuadPart),
-                Diagnostics::Milliseconds(Diagnostics::lastEffectTick - Diagnostics::origin.QuadPart)));
-        }
     }
 
     bool Next(Pair& pair)
@@ -838,26 +531,15 @@ namespace ShaderWarmUp
         device->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
         for (auto [state, value] : pair.States)
             if (FAILED(result = device->SetRenderState(state, value))) return result;
-        result = device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, vertices.data(), count * 16);
-        if (SUCCEEDED(result)) succeeded++;
-        else
-        {
-            failed++; lastError = result;
-            if (failed <= 16) Diagnostics::Trace("draw_failed", std::format("target=A8R8G8B8 pass={} hr={:08X}", pair.Name, static_cast<uint32_t>(result)));
-        }
+        bool prepared = SUCCEEDED(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, vertices.data(), count * 16));
         // Single-target effects also run against the HDR scene format. MRT effects use the G-buffer profile.
         if (targetCount == 1 && hdr && SUCCEEDED(device->SetRenderTarget(0, hdr)))
         {
             device->SetViewport(&viewport);
-            result = device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, vertices.data(), count * 16);
-            if (SUCCEEDED(result)) succeeded++;
-            else
-            {
-                failed++; lastError = result;
-                if (failed <= 16) Diagnostics::Trace("draw_failed", std::format("target=HDR pass={} hr={:08X}", pair.Name, static_cast<uint32_t>(result)));
-            }
+            if (SUCCEEDED(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, vertices.data(), count * 16)))
+                prepared = true;
         }
-        return S_OK;
+        return prepared ? S_OK : S_FALSE;
     }
 
     HRESULT DrawStartupBatch(IDirect3DDevice9* device, std::chrono::steady_clock::time_point deadline)
@@ -910,44 +592,32 @@ namespace ShaderWarmUp
                     if (auto prepare = preparePostFxDraws.exchange(nullptr)) prepare(device, pair.pVertexShader);
                     if (auto prepare = prepareReflectionDraw.exchange(nullptr)) prepare(device);
                 }
-                const auto drawsBefore = succeeded;
+                bool prepared = false;
                 HRESULT draw;
                 if (!std::binary_search(std::begin(IntroProfiles::GenericPasses), std::end(IntroProfiles::GenericPasses), pass))
                 {
                     draw = device->SetVertexShader(pair.pVertexShader);
                     if (SUCCEEDED(draw)) draw = device->SetPixelShader(pair.pPixelShader);
                 }
-                else draw = DrawPair(device, pair, targets, hdr);
+                else
+                {
+                    draw = DrawPair(device, pair, targets, hdr);
+                    prepared = draw == S_OK;
+                }
                 if (SUCCEEDED(draw))
                 {
                     for (const auto& profile : IntroProfiles::Draws)
                     {
                         if (profile.Pass != pass) continue;
                         if (profile.Targets.ReflectionMSAA && reflectionSamples.load() == D3DMULTISAMPLE_NONE) continue;
-                        auto drawProfile = [&](bool withCascadeAtlas)
-                        {
-                            auto variant = introDraws.Draw(device, profile, targets, hdr, depth, withCascadeAtlas);
-                            if (variant == S_FALSE)
-                            {
-                                Diagnostics::Trace("intro_variant_skipped", std::format("pass={} reason=unsupported-targets atlasOverride={}", pass, withCascadeAtlas));
-                                return;
-                            }
-                            if (SUCCEEDED(variant)) succeeded++;
-                            else { failed++; lastError = variant; }
-                            Diagnostics::Trace("intro_variant", std::format("pass={} hr={:08X} atlasOverride={} row={}", pass, static_cast<uint32_t>(variant), withCascadeAtlas, &profile - IntroProfiles::Draws));
-                        };
-                        drawProfile(false);
-                        if (profile.AlsoDrawCascadeAtlas) drawProfile(true);
+                        if (introDraws.Draw(device, profile, targets, hdr, depth, false) == S_OK)
+                            prepared = true;
+                        if (profile.AlsoDrawCascadeAtlas && introDraws.Draw(device, profile, targets, hdr, depth, true) == S_OK)
+                            prepared = true;
                     }
                 }
-                if (succeeded != drawsBefore && !pass.starts_with("FusionFix."))
+                if (prepared && !pass.starts_with("FusionFix."))
                     LoadingPairs.emplace(pair.pVertexShader, pair.pPixelShader);
-                submitted++;
-                if (FAILED(draw))
-                {
-                    failed++; lastError = draw;
-                    if (failed <= 16) Diagnostics::Trace("preparation_failed", std::format("pass={} hr={:08X}", pair.Name, static_cast<uint32_t>(draw)));
-                }
                 pair.pVertexShader->Release();
                 pair.pPixelShader->Release();
                 if (FAILED(draw) && draw != D3DERR_INVALIDCALL)
@@ -969,14 +639,11 @@ namespace ShaderWarmUp
 
 #include "shaderpreloadcaption.hpp"
 
-    void Finish(const char* reason)
+    void Finish()
     {
         Caption::Stop();
         KnownVariants.clear();
         if (completion) { completion->Release(); completion = nullptr; }
-        Diagnostics::Trace("startup_finished", std::format("reason={} elapsed_ms={} last_error={:08X} qpc={} hz={}", reason,
-            GetTickCount64() - started, static_cast<uint32_t>(lastError), Diagnostics::Tick(), Diagnostics::frequency.QuadPart), true);
-        Diagnostics::Counters("startup_counters");
         startup = Startup::Complete;
     }
 
@@ -1014,12 +681,6 @@ namespace ShaderWarmUp
         }
         else regs.eax = text;
         regs.eip = setLoadingCaption;
-        static bool logged{};
-        if (!logged)
-        {
-            Diagnostics::Trace("startup_message_submitted", "pass=CRenderThreadInterface::LoadingRenderFunction", true);
-            logged = true;
-        }
     }
 
     int64_t nTicksLeft{}, nLastFrame{};
@@ -1070,7 +731,6 @@ namespace ShaderWarmUp
         QueryPerformanceCounter(&now);
         QueryPerformanceFrequency(&frequency);
         auto loading = (CMenuManager::bLoadscreenShown && *CMenuManager::bLoadscreenShown) || bLoadingShown;
-        Diagnostics::ObserveFrame(device, loading, CMenuManager::m_MenuActive && *CMenuManager::m_MenuActive);
         if (loading && !bLoading)
         {
             nTicksLeft = static_cast<int64_t>(fLoadingScreenMs * frequency.QuadPart / 1000.0);
@@ -1096,45 +756,33 @@ namespace ShaderWarmUp
             if (!started)
             {
                 started = GetTickCount64();
-                Diagnostics::Counters("startup_prepare_begin");
-                if (auto prepare = prepareAmbientOcclusion.load())
-                {
-                    const auto tick = Diagnostics::Tick();
-                    const auto hr = prepare();
-                    Diagnostics::Trace("ao_compile", std::format("hr={:08X} ms={:.2f}", static_cast<uint32_t>(hr),
-                        Diagnostics::Milliseconds(Diagnostics::Tick() - tick)));
-                }
+                if (auto prepare = prepareAmbientOcclusion.load()) prepare();
             }
             Caption::collect = false; // The following draws belong to the preload.
-            if (GetTickCount64() - started > 120000) { Finish("aborted-timeout"); return; }
+            if (GetTickCount64() - started > 120000) { Finish(); return; }
             if (completion)
             {
                 auto result = completion->GetData(nullptr, 0, D3DGETDATA_FLUSH);
                 if (result == S_FALSE) return;
-                if (FAILED(result)) { lastError = result; Finish("aborted-query"); return; }
+                if (FAILED(result)) { Finish(); return; }
                 // Check effects published while the previous batch was in flight.
                 completion->Release(); completion = nullptr;
                 if (First.empty() && Pairs.empty())
                 {
                     std::lock_guard lock(Lock);
-                    if (Effects.empty()) { Finish(failed ? "complete-with-errors" : "complete"); return; }
+                    if (Effects.empty()) { Finish(); return; }
                 }
             }
             if (Caption::frame) Caption::Update(device);
-            auto before = submitted;
-            auto batchTick = Diagnostics::Tick();
             // Yield to the loading loop between passes when a cold driver takes longer to compile them.
             auto result = DrawStartupBatch(device, std::chrono::steady_clock::now() + std::chrono::milliseconds(4));
-            Diagnostics::Trace("warmup_batch", std::format("phase=startup passes={} cpu_ms={:.3f}", submitted - before,
-                Diagnostics::Milliseconds(Diagnostics::Tick() - batchTick)));
-            Diagnostics::PollFence(device);
-            if (FAILED(result)) { lastError = result; Finish("aborted-device"); return; }
+            if (FAILED(result)) { Finish(); return; }
             while (!Pairs.empty() && Pairs.begin()->second.empty()) Pairs.erase(Pairs.begin());
             if (First.empty() && Pairs.empty())
             {
                 result = device->CreateQuery(D3DQUERYTYPE_EVENT, &completion);
                 if (SUCCEEDED(result)) result = completion->Issue(D3DISSUE_END);
-                if (FAILED(result)) { lastError = result; Finish("aborted-query"); }
+                if (FAILED(result)) Finish();
             }
             return;
         }
@@ -1205,7 +853,6 @@ namespace ShaderWarmUp
 
     void Install()
     {
-        Diagnostics::Init();
         auto effect = hook::pattern("81 EC 04 01 00 00 53 55 56 57 8B F9 E8 ? ? ? ? 8B 9C 24 18 01 00 00 85 DB 0F 84");
         auto shader = hook::pattern("81 EC 04 04 00 00 53 56 57 8B F1 E8 ? ? ? ? 8B 9C 24 14 04 00 00 53 8D 4E 14 C7 06");
         legacyPreload = effect.empty() && shader.empty();
@@ -1240,7 +887,6 @@ namespace ShaderWarmUp
             {
                 effectLoaded = {};
                 materialLoaded = {};
-                Diagnostics::Trace("installation_failed", "legacy_effect_or_material_hook");
                 return;
             }
         }
@@ -1252,7 +898,6 @@ namespace ShaderWarmUp
             {
                 shInitEffect = {};
                 shLoadShader = {};
-                Diagnostics::Trace("installation_failed", "effect_or_material_hook");
                 return;
             }
         }
@@ -1308,16 +953,8 @@ namespace ShaderWarmUp
             // running until the render thread finishes preparing the shared effects.
             static auto StartupWaitHook = safetyhook::create_mid(wait.get_first(16), [](SafetyHookContext& regs)
             {
-                static bool entered = false, logosDone = false;
-                if (!entered) { Diagnostics::Trace("startup_loop_enter"); entered = true; }
-                if ((regs.eflags & 0x40) && !logosDone) { Diagnostics::Trace("logos_complete"); logosDone = true; }
                 if ((regs.eflags & 0x40) && startup == Startup::Waiting) startup = Startup::Preparing;
                 if (startup == Startup::Preparing) regs.eflags &= ~0x40;
-                else if ((regs.eflags & 0x40) && !Diagnostics::startupReleased)
-                {
-                    Diagnostics::Trace("startup_loop_released", {}, true);
-                    Diagnostics::startupReleased = true;
-                }
             });
             if (!StartupWaitHook) startupEnabled = false;
         }
@@ -1328,11 +965,7 @@ namespace ShaderWarmUp
             captionHook = {};
             startup = Startup::Complete;
         }
-        Diagnostics::Trace("installed", std::format("startup={} wait={} artwork_hook={} caption_hook={} profiles=representative layout=FLOAT4",
-            startupEnabled, wait.size(), bool(artworkHook), bool(captionHook)), true);
         FusionFix::onEndScene() += Draw;
-        if (Diagnostics::captureStartupFrames)
-            FusionFix::onAfterEndScene() += CaptureStartupFrame;
         FusionFix::onBeforeReset() += []()
         {
             if (completion) { completion->Release(); completion = nullptr; }
@@ -1340,7 +973,6 @@ namespace ShaderWarmUp
             bDrewLastFrame = false; // The time spent resetting is outside the loading screen's draw budget.
             if (startup == Startup::Preparing)
                 Caption::stop = true; // Use the native caption if the display mode changes during preload.
-            Diagnostics::Reset();
         };
     }
 }
