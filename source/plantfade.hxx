@@ -55,7 +55,7 @@ namespace PlantFade
     }
 
     // Select from the actual game viewport, never the current render viewport.
-    // Main G-buffer scene type=31; its constructor sets the main-scene flag1A.
+    // The main scene's GetDrawListType returns 31 and its constructor sets the flag at 0x1A.
     template<typename PhaseType> void* FindMainScenePhase(const void* viewport, PhaseType getType)
     {
         if (!viewport)

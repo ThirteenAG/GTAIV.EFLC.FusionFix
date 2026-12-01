@@ -10,22 +10,22 @@ import common;
 
 namespace
 {
-    struct CompositeSettings
+    // PC CRenderSettings also stores the FOV multiplier separately.
+    struct CRenderSettings
     {
         uint32_t flags;
         float lodMultiplier;
         float fovMultiplier;
     };
-    static_assert(sizeof(CompositeSettings) == 12);
+    static_assert(sizeof(CRenderSettings) == 12);
 
-    using CalcCompositeSettings = void(__thiscall*)(void*, void*, void*, CompositeSettings*);
-    CalcCompositeSettings calculateComposite = nullptr;
-    void* viewportManager = nullptr;
+    void(__thiscall* CViewportManager_ComputeCompositeRenderSettings)(void*, void*, void*, CRenderSettings*) = nullptr;
+    void* gVpMan = nullptr;
     void** gameViewport = nullptr;
     float* detailFade = nullptr;
     float* rendererScale = nullptr;
-    SafetyHookInline beginUpdateHook;
-    SafetyHookInline preUpdateHook;
+    SafetyHookInline plantMgrBeginUpdateHook;
+    SafetyHookInline plantMgrPreUpdateOnceForNewCameraPosInternalHook;
     std::ofstream diagnostics;
 
     constexpr uint32_t PlantTriangleCapacity = 4096;
@@ -53,14 +53,14 @@ namespace
     static_assert(sizeof(CList) == 12);
 
     int(__thiscall* CList_AddItem)(CList*, CEntityItem*) = nullptr;
-    SafetyHookInline procObjectInitSessionHook;
-    // Native ShutdownSession returns active records and clears the free list without
+    SafetyHookInline procObjectManInitSessionHook;
+    // CProcObjectMan::ShutdownSession returns active records and clears the free list without
     // freeing its nodes. These records must survive session and camera resets.
     std::array<CEntityItem, ProcObjectCapacity - NativeProcObjectCapacity> extraProcObjects{};
 
     bool __fastcall InitProcObjectSession(void* manager, void*)
     {
-        const bool result = procObjectInitSessionHook.unsafe_thiscall<bool>(manager);
+        const bool result = procObjectManInitSessionHook.unsafe_thiscall<bool>(manager);
         if (!result)
             return result;
 
@@ -119,8 +119,8 @@ namespace
 
         CList_AddItem = reinterpret_cast<decltype(CList_AddItem)>(
             injector::GetBranchDestination(init.get_first(legacy ? 0x25 : 0x32)).as_int());
-        procObjectInitSessionHook = safetyhook::create_inline(init.get_first(), InitProcObjectSession);
-        if (!procObjectInitSessionHook)
+        procObjectManInitSessionHook = safetyhook::create_inline(init.get_first(), InitProcObjectSession);
+        if (!procObjectManInitSessionHook)
             return;
 
         // CPlantMgr::Initialise supplies the capacity used by ReloadConfig for the
@@ -134,8 +134,8 @@ namespace
             diagnostics << "Plant capacities installed: triangles=4096 objects=1024 pending=1024" << std::endl;
     }
 
-    // CalcCompositeSettings is the game's side-effect-free settings combiner.
-    // Recompute from live inputs: its cached phase result is updated AFTER plants.
+    // The viewport manager stores the composite settings after the plant update.
+    // Compute them from the current main scene phase before preparing plants.
     std::optional<float> MainCameraMultiplier()
     {
         auto* viewport = *gameViewport;
@@ -147,8 +147,8 @@ namespace
         if (!phase)
             return std::nullopt;
 
-        CompositeSettings settings{};
-        calculateComposite(viewportManager, viewport, phase, &settings);
+        CRenderSettings settings{};
+        CViewportManager_ComputeCompositeRenderSettings(gVpMan, viewport, phase, &settings);
         const float multiplier = settings.lodMultiplier * *rendererScale;
         if (!std::isfinite(multiplier) || multiplier <= 0.0f)
             return std::nullopt;
@@ -193,16 +193,16 @@ namespace
         }
     }
 
-    char __fastcall BeginUpdate(void* manager, void*, const void* cameraPosition)
+    char __fastcall BeginUpdateWithPlantPreparation(void* manager, void*, const void* cameraPosition)
     {
         UpdateRanges(manager);
-        return beginUpdateHook.unsafe_thiscall<char>(manager, cameraPosition);
+        return plantMgrBeginUpdateHook.unsafe_thiscall<char>(manager, cameraPosition);
     }
 
-    char __fastcall PreUpdateForNewCamera(void* manager, void*, const void* cameraPosition)
+    char __fastcall PreUpdateWithPlantPreparation(void* manager, void*, const void* cameraPosition)
     {
         UpdateRanges(manager);
-        return preUpdateHook.unsafe_thiscall<char>(manager, cameraPosition);
+        return plantMgrPreUpdateOnceForNewCameraPosInternalHook.unsafe_thiscall<char>(manager, cameraPosition);
     }
 
     bool ResolveMainViewport()
@@ -225,7 +225,7 @@ namespace
         collect("A1 ? ? ? ? 50 B9 ? ? ? ? E8", 1);
         if (candidates.size() != 1)
             return false;
-        viewportManager = reinterpret_cast<void*>(candidates.begin()->first);
+        gVpMan = reinterpret_cast<void*>(candidates.begin()->first);
         gameViewport = reinterpret_cast<void**>(candidates.begin()->second);
         return true;
     }
@@ -263,16 +263,18 @@ namespace
                     if (diagnostics) diagnostics << "Signature resolution failed" << std::endl;
                     return;
                 }
-                calculateComposite = reinterpret_cast<CalcCompositeSettings>(composite.get_first());
+                CViewportManager_ComputeCompositeRenderSettings =
+                    reinterpret_cast<decltype(CViewportManager_ComputeCompositeRenderSettings)>(composite.get_first());
                 detailFade = *detail.get_first<float*>(10);
                 rendererScale = *scale.get_first<float*>(12);
-                beginUpdateHook = safetyhook::create_inline(begin.get_first(), BeginUpdate);
-                preUpdateHook = safetyhook::create_inline(preUpdate.get_first(), PreUpdateForNewCamera);
-                const bool installed = beginUpdateHook && preUpdateHook;
+                plantMgrBeginUpdateHook = safetyhook::create_inline(begin.get_first(), BeginUpdateWithPlantPreparation);
+                plantMgrPreUpdateOnceForNewCameraPosInternalHook =
+                    safetyhook::create_inline(preUpdate.get_first(), PreUpdateWithPlantPreparation);
+                const bool installed = plantMgrBeginUpdateHook && plantMgrPreUpdateOnceForNewCameraPosInternalHook;
                 if (!installed)
                 {
-                    beginUpdateHook.reset();
-                    preUpdateHook.reset();
+                    plantMgrBeginUpdateHook.reset();
+                    plantMgrPreUpdateOnceForNewCameraPosInternalHook.reset();
                 }
                 if (diagnostics)
                     diagnostics << (installed ? "Plant range hooks installed" : "Plant range hooks failed") << std::endl;
