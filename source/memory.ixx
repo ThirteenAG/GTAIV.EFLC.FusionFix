@@ -215,6 +215,9 @@ namespace grcDevice
         return TotalVRAM;
     }
 
+    // What the game was told, for the streaming budget
+    std::atomic<uint64_t> nVideoMemory{ 0 };
+
     SafetyHookInline shGetAvailableVideoMemory = {};
     uint64_t GetAvailableVideoMemory()
     {
@@ -223,6 +226,7 @@ namespace grcDevice
         if (ret < _2048mb)
             ret = GetTotalVideoMemory();
 
+        nVideoMemory.store(ret, std::memory_order_relaxed);
         return ret;
     }
 
@@ -231,6 +235,7 @@ namespace grcDevice
     {
         auto ret = std::max<uint64_t>(shGetAvailableVideoMemory.call<uint32_t>(), GetTotalVideoMemory());
         ret = std::min<uint64_t>(ret, INT32_MAX);
+        nVideoMemory.store(ret, std::memory_order_relaxed);
         return static_cast<uint32_t>(ret);
     }
 }
@@ -242,9 +247,17 @@ namespace grcDevice
 // or a big texture mod uses the address space up until an allocation fails. The budget follows the room in the address
 // space instead, measured on a thread of its own: what is free plus what is reserved but unused (memory the game has
 // given back stays reserved by its heap and is used again), and the largest free block (a big texture needs one
-// piece). It is cut quickly when room gets short and raised back to the game's own after a while of plenty. It never
-// goes above the game's own: more streamed in means more streaming work while moving through the city, and the hitches
-// it caused were worse than the pop-in it saved.
+// piece). It is cut quickly when room gets short and raised back after a while of plenty. Cuts and growth are of what
+// the streaming loads; the share of the budget the game gives the render targets stays as it is.
+//
+// The game's own budget is a table of 2008: 800 MB with high texture quality, whatever the card has. When it is used
+// up, the streaming makes room for the next model by deleting loaded ones in stages: those out of range first, then
+// those in range that are not in view, at last those being drawn. From the second stage on what it deletes is needed
+// again the moment the camera turns: models and textures pop in, and with bigger textures (texture packs) or longer
+// view distances the same things are loaded and deleted hundreds of times a second while buildings and roads in view
+// disappear. The budget grows while the streaming deletes models that are in range, up to a share of the video
+// memory, and comes back down when much of it has been unused for a while. Bigger car and ped models (car mods) raise
+// it by what they hold beyond the game's own budgets for them.
 namespace StreamingBudget
 {
     struct Limits
@@ -259,6 +272,10 @@ namespace StreamingBudget
     constexpr Limits Direct3D9Limits = { 500, 96, 800, 160, 1300, 384 };
     constexpr Limits OtherLimits = { 400, 80, 700, 128, 1200, 320 };
 
+    // MB above the limits a cut starts at: the budget only grows with this much to spare, so it stops short of them
+    constexpr uint32_t nGrowRoom = 250;
+    constexpr uint32_t nGrowLargest = 128;
+
     constexpr float fMinScale = 0.6f;
     constexpr float fRaiseStep = 0.025f;
     constexpr float fCutStep = 0.05f;
@@ -266,6 +283,56 @@ namespace StreamingBudget
 
     // Of the game's free memory multiplier
     std::atomic<float> fScale{ 1.0f };
+
+    // How much of the population budgets' growth is left: 1 until the budget is cut below the game's own, 0 at the
+    // lowest cut
+    std::atomic<float> fRoom{ 1.0f };
+
+    // How much of the growth from Traffic and Pedestrian Variety is left, and the bytes the models hold beyond what
+    // Original allows (PopulationBudget). That growth is the first to go when the address space gets short, before the
+    // world's budget is touched, and comes back slowly once there is room to spare.
+    std::atomic<float> fVariety{ 1.0f };
+    std::atomic<int32_t> nVarietyBytes{ 0 };
+    constexpr int32_t nVarietyInUse = 8 * 1024 * 1024;
+    constexpr float fVarietyCutStep = 0.25f;
+    constexpr float fVarietyRaiseStep = 0.05f;      // Per second
+    constexpr uint32_t nVarietyRaiseDelay = 10000;  // After the last cut
+
+    // Bytes: what the car and ped models hold beyond the game's own budgets for them (PopulationBudget). They are paid
+    // from the same budget as the world, so it grows by as much: the world keeps the room it has with the game's own
+    // models instead of streaming out around bigger ones.
+    std::atomic<int32_t> nPopulationExtra{ 0 };
+
+    // The stage the streaming's make-room pass is at when it deletes the next model: 0 out of range, 1 to 4 in range
+    // and not in view, 5 and up also what is drawn. The highest since the budget was last looked at.
+    constexpr ptrdiff_t nMakeRoomStageOffset = 0x48;
+    constexpr int32_t nStageInRange = 1;
+    constexpr int32_t nStageDrawn = 5;
+    std::atomic<int32_t> nMakeRoomStage{ 0 };
+
+    SafetyHookInline shDeleteNext = {};
+    bool __fastcall DeleteNext(uintptr_t pass, void* edx, int32_t flags)
+    {
+        auto ret = shDeleteNext.unsafe_fastcall<bool>(pass, edx, flags);
+        auto stage = *reinterpret_cast<int32_t*>(pass + nMakeRoomStageOffset);
+        if (stage > nMakeRoomStage.load(std::memory_order_relaxed))
+            nMakeRoomStage.store(stage, std::memory_order_relaxed);
+        return ret;
+    }
+
+    constexpr float fMaxDemandScale = 4.0f;
+    constexpr float fVideoShare = 0.75f;            // Of the video memory, for the budget at most
+    constexpr float fGrowStep = 0.05f;              // Per second while models in range are deleted
+    constexpr float fDrawnGrowStep = 0.2f;          // Per second while drawn ones are
+    constexpr float fAmpleCredit = 0.35f;           // More left than this for a while: a step back,
+    constexpr float fKeptCredit = 0.25f;            // as long as this much stays
+    constexpr uint32_t nAmpleSeconds = 60;
+
+    // The game's own budget at its multiplier without the render targets' share, what is left of the budget, and the
+    // render targets' share, bytes
+    std::atomic<int64_t> nGameBudget{ 0 };
+    std::atomic<int64_t> nCredit{ 0 };
+    std::atomic<int64_t> nRenderTargets{ 0 };
 
     // 1.0.7.0, 1.1.2.0: the multiplier is a constant in memory; the code reads this one instead
     float fBaseMultiplier = 0.0f;
@@ -312,7 +379,12 @@ namespace StreamingBudget
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         const auto& limits = FusionFixGraphicsApi::Running() == FusionFixGraphicsApi::Api::Direct3D9 ? Direct3D9Limits : OtherLimits;
 
-        float scale = 1.0f;
+        float scale = 1.0f;         // Of the budget the streaming needs: cut and raised by the room in the address space
+        float content = 1.0f;       // That budget, of the game's own
+        float variety = 1.0f;
+        uint64_t lastVariety = 0;
+        uint64_t lastContent = 0;
+        uint32_t ample = 0;         // Seconds
         uint64_t lastChange = 0;
         uint64_t lastCut = GetTickCount64();
         uint64_t roomSince = 0;
@@ -345,17 +417,48 @@ namespace StreamingBudget
             auto raise = space.nRoom > limits.nRaiseRoom && space.nLargest > limits.nRaiseLargest;
             watch = !raise;
 
+            auto budget = nGameBudget.load(std::memory_order_relaxed);
+            auto credit = nCredit.load(std::memory_order_relaxed);
+
+            // Once a second: up while the streaming deletes what is in range, within what the video memory holds; down
+            // when much has been unused for a while
+            auto newContent = content;
+            if (now - lastContent >= 1000 && budget > 0)
+            {
+                lastContent = now;
+                auto stage = nMakeRoomStage.exchange(0, std::memory_order_relaxed);
+                auto most = fMaxDemandScale;
+                if (auto video = grcDevice::nVideoMemory.load(std::memory_order_relaxed))
+                    most = std::clamp((video * fVideoShare - nRenderTargets.load(std::memory_order_relaxed)) / budget, 1.0f, fMaxDemandScale);
+
+                auto roomy = space.nRoom > limits.nTightRoom + nGrowRoom && space.nLargest > limits.nTightLargest + nGrowLargest;
+                ample = credit > static_cast<int64_t>(budget * fAmpleCredit) ? ample + 1 : 0;
+                if (stage >= nStageInRange && roomy && scale == 1.0f)
+                    newContent = std::min(most, content + (stage >= nStageDrawn ? fDrawnGrowStep : fGrowStep));
+                else if (ample >= nAmpleSeconds && credit - static_cast<int64_t>(budget * fGrowStep) > static_cast<int64_t>(budget * fKeptCredit))
+                    newContent = std::max(1.0f, content - fGrowStep);
+                newContent = std::min(newContent, most);
+            }
+
             auto newScale = scale;
 
             if (tight)
             {
                 roomSince = 0;
 
-                // A cut takes a moment to show in the address space
+                // A cut takes a moment to show in the address space. The variety's growth goes first, then what the
+                // budget grew by, and they stay off until there is room to spare again.
                 if (now - lastChange >= 1000)
                 {
-                    newScale = std::max(fMinScale, newScale - (critical ? fCriticalCutStep : fCutStep));
+                    auto cut = critical ? fCriticalCutStep : fCutStep;
+                    if (variety > 0.0f && nVarietyBytes.load(std::memory_order_relaxed) > nVarietyInUse)
+                        variety = critical ? 0.0f : std::max(0.0f, variety - fVarietyCutStep);
+                    else if (newContent > 1.0f)
+                        newContent = std::max(1.0f, newContent * (1.0f - cut));
+                    else
+                        newScale = std::max(fMinScale, newScale - cut);
                     lastCut = now;
+                    lastChange = now;
                 }
             }
             else if (raise)
@@ -370,13 +473,25 @@ namespace StreamingBudget
             else
                 roomSince = 0;
 
-            if (newScale != scale)
+            // The variety's growth back once a second, with room to spare and the world's budget whole
+            if (!tight && variety < 1.0f && scale == 1.0f && now - lastCut >= nVarietyRaiseDelay && now - lastVariety >= 1000 &&
+                space.nRoom > limits.nTightRoom + nGrowRoom && space.nLargest > limits.nTightLargest + nGrowLargest)
             {
+                variety = std::min(1.0f, variety + fVarietyRaiseStep);
+                lastVariety = now;
+            }
+            fVariety.store(variety, std::memory_order_relaxed);
+
+            if (newScale != scale || newContent != content)
+            {
+                if (newScale != scale)
+                    lastChange = now;
                 scale = newScale;
-                fScale = scale;
+                content = newContent;
+                fScale = scale * content;
+                fRoom = (scale - fMinScale) / (1.0f - fMinScale);
                 if (fBaseMultiplier)
-                    fMultiplier = fBaseMultiplier * scale;
-                lastChange = now;
+                    fMultiplier = fBaseMultiplier * scale * content;
             }
 
         }
@@ -396,10 +511,40 @@ namespace StreamingReadWait
 
 namespace grcResourceCache
 {
+    constexpr ptrdiff_t nVideoUsedOffset = 0x40268;
+    constexpr ptrdiff_t nSystemUsedOffset = 0x402C8;
+
+    // The memory of the render targets. The game adds it to its budget, since the render targets are in what the cache
+    // counts as used, and both go through its multiplier.
+    int64_t (__cdecl* GetRenderTargetMemory)() = nullptr;
+
     SafetyHookInline shGetAvailableFreeMemory = {};
     int64_t __fastcall GetAvailableFreeMemory(void* _this, void* edx, float Multiplier)
     {
-        return shGetAvailableFreeMemory.unsafe_fastcall<int64_t>(_this, edx, Multiplier * StreamingBudget::fScale.load(std::memory_order_relaxed));
+        using namespace StreamingBudget;
+
+        auto scale = fScale.load(std::memory_order_relaxed);
+        auto extra = static_cast<int64_t>(nPopulationExtra.load(std::memory_order_relaxed) * std::min(scale, 1.0f));
+
+        // The scale is for what the streaming loads: the render targets keep their share of the budget. With all of it
+        // cut, big render targets (high resolution, shadow and reflection quality) take more than the streaming's whole
+        // budget when the address space is short, and it deletes the city around the player.
+        auto targets = static_cast<int64_t>(GetRenderTargetMemory() * static_cast<double>(Multiplier));
+        auto budget = nGameBudget.load(std::memory_order_relaxed);
+        auto share = targets > 0 ? static_cast<double>(targets) / (budget + targets) : 0.0;
+        auto multiplier = static_cast<float>(Multiplier * (scale + (1.0 - scale) * share));
+        auto credit = shGetAvailableFreeMemory.unsafe_fastcall<int64_t>(_this, edx, multiplier);
+
+        // What is used is the larger of the video and the system memory of the resources
+        auto cache = reinterpret_cast<uintptr_t>(_this);
+        auto used = std::max(*reinterpret_cast<int64_t*>(cache + nVideoUsedOffset), *reinterpret_cast<int64_t*>(cache + nSystemUsedOffset));
+        nGameBudget.store(std::max<int64_t>(0, static_cast<int64_t>((credit + used) * (static_cast<double>(Multiplier) / multiplier)) - targets), std::memory_order_relaxed);
+        nRenderTargets.store(targets, std::memory_order_relaxed);
+
+        // The streaming keeps it in 32 bits
+        credit = std::min<int64_t>(credit + extra, INT32_MAX);
+        nCredit.store(credit, std::memory_order_relaxed);
+        return credit;
     }
 
     // The cache keeps the resources it has to forget in an array of 65536 entries: a texture, a vertex or an index buffer
@@ -497,10 +642,10 @@ export namespace LoadingScreenWork
 // texture when it is first bound, on the render thread in the middle of the frame, as many as the frame happens to
 // need. Whatever comes into view for the first time, after a load, when the camera turns or on leaving an interior,
 // brings several hundred at once, and that frame takes 50 to 150 ms and more. They are made ahead instead, in the
-// order the streaming loads them: a limited number per frame while playing, all of them behind the loading screen of
-// the first game loaded, and as many as fit into a limited time behind the loading screens after it (what is left
-// goes on with the frames after it). What is drawn before its turn is still made on the spot, as the game does, so
-// nothing is ever missing.
+// order the streaming loads them: a limited number per frame while playing, and behind a loading screen as many as fit
+// into each of its frames, for the whole loading screen of the first game loaded and for a limited time of those after
+// it (what is left goes on with the frames after it). What is drawn before its turn is still made on the spot, as the
+// game does, so nothing is ever missing.
 namespace EarlyUploads
 {
     constexpr uint32_t nFrameUploads = 16;      // Per frame while little is waiting
@@ -519,26 +664,30 @@ namespace EarlyUploads
 
     // What the streaming has loaded and nothing has drawn or changed yet. A buffer or texture leaves when it is
     // destroyed or locked for writing, under the lock an upload holds: it stays alive and unchanged while it is made.
+    // The list has a lock of its own, so the streaming adds to it while an upload waits for the driver.
     SRWLOCK Lock = SRWLOCK_INIT;
+    SRWLOCK ListLock = SRWLOCK_INIT;    // Taken after Lock
     std::deque<Upload> Queue;
     std::unordered_map<uintptr_t, Kind> Waiting;    // By address, with its kind: a freed one's address can come back as another kind
 
     void Add(uintptr_t resource, Kind kind)
     {
-        AcquireSRWLockExclusive(&Lock);
+        AcquireSRWLockExclusive(&ListLock);
         if (auto waiting = Waiting.find(resource); waiting == Waiting.end() || waiting->second != kind)
         {
             Waiting[resource] = kind;
             Queue.push_back({ resource, kind });
         }
-        ReleaseSRWLockExclusive(&Lock);
+        ReleaseSRWLockExclusive(&ListLock);
         LoadingScreenWork::nResourcesLoaded++;
     }
 
     void Forget(uintptr_t resource)
     {
         AcquireSRWLockExclusive(&Lock);
+        AcquireSRWLockExclusive(&ListLock);
         Waiting.erase(resource);
+        ReleaseSRWLockExclusive(&ListLock);
         ReleaseSRWLockExclusive(&Lock);
     }
 
@@ -728,52 +877,60 @@ namespace EarlyUploads
             bFirstGame = false;
         bLoading = loading;
 
-        // As much as the time allows behind a loading screen, and after a device reset, when all of it has to be made
-        // again
-        auto all = loading && nLoadingTicksLeft > 0;
-        auto everything = loading && bFirstGame;
+        // As much as a frame's time allows behind a loading screen (for the whole of the first game's, for a limited
+        // time of the later ones), and after a device reset, when all of it has to be made again. Every frame stays
+        // short, so the loading screen keeps being shown
+        auto all = loading && (bFirstGame || nLoadingTicksLeft > 0);
         if (nUnlimitedFrames)
         {
             nUnlimitedFrames--;
             all = true;
         }
 
-        auto uploads = all || everything ? nReady : std::min(nReady, std::max<size_t>(nFrameUploads, nReady / nCatchUpFrames));
-        auto limit = everything ? INT64_MAX : all ? static_cast<int64_t>(fLoadingFrameMs * nTicksPerMs) : static_cast<int64_t>(uploads * nUploadTicks);
+        auto uploads = all ? nReady : std::min(nReady, std::max<size_t>(nFrameUploads, nReady / nCatchUpFrames));
+        auto limit = all ? static_cast<int64_t>(fLoadingFrameMs * nTicksPerMs) : static_cast<int64_t>(uploads * nUploadTicks);
         for (size_t made = 0; made < uploads; made++)
         {
             if (made && Now() - start >= limit)
                 break;
 
             AcquireSRWLockExclusive(&Lock);
+            AcquireSRWLockExclusive(&ListLock);
+            auto next = false;
+            Upload upload{};
             if (!Queue.empty())
             {
-                auto upload = Queue.front();
+                upload = Queue.front();
                 Queue.pop_front();
                 if (auto waiting = Waiting.find(upload.nResource); waiting != Waiting.end() && waiting->second == upload.kind)
                 {
                     Waiting.erase(waiting);
-                    IUnknown* made = nullptr;
-                    switch (upload.kind)
-                    {
-                        case Kind::VertexBuffer:
-                            MakeVertexBuffer(upload.nResource);
-                            made = *reinterpret_cast<IUnknown**>(upload.nResource + 0x1C);
-                            break;
-                        case Kind::IndexBuffer:
-                            MakeIndexBuffer(upload.nResource);
-                            made = *reinterpret_cast<IUnknown**>(upload.nResource + 0x0C);
-                            break;
-                        case Kind::Texture:
-                            MakeTexture(upload.nResource);
-                            made = *reinterpret_cast<IUnknown**>(upload.nResource + 0x18);
-                            break;
-                    }
-                    if (made)
-                    {
-                        made->AddRef();
-                        Made.push_back({ made, upload.kind });
-                    }
+                    next = true;
+                }
+            }
+            ReleaseSRWLockExclusive(&ListLock);
+            if (next)
+            {
+                IUnknown* made = nullptr;
+                switch (upload.kind)
+                {
+                    case Kind::VertexBuffer:
+                        MakeVertexBuffer(upload.nResource);
+                        made = *reinterpret_cast<IUnknown**>(upload.nResource + 0x1C);
+                        break;
+                    case Kind::IndexBuffer:
+                        MakeIndexBuffer(upload.nResource);
+                        made = *reinterpret_cast<IUnknown**>(upload.nResource + 0x0C);
+                        break;
+                    case Kind::Texture:
+                        MakeTexture(upload.nResource);
+                        made = *reinterpret_cast<IUnknown**>(upload.nResource + 0x18);
+                        break;
+                }
+                if (made)
+                {
+                    made->AddRef();
+                    Made.push_back({ made, upload.kind });
                 }
             }
             ReleaseSRWLockExclusive(&Lock);
@@ -783,9 +940,9 @@ namespace EarlyUploads
         if (loading)
             nLoadingTicksLeft -= Now() - start;
 
-        AcquireSRWLockShared(&Lock);
+        AcquireSRWLockShared(&ListLock);
         nReady = Queue.size();
-        ReleaseSRWLockShared(&Lock);
+        ReleaseSRWLockShared(&ListLock);
     }
 }
 
@@ -1089,20 +1246,29 @@ namespace EarlyUploads
 }
 
 // The population streaming loads another car or ped model while the memory of the ones it has is under a budget (40 and
-// 50 MB). Every model counts, also the taxis, police and emergency models it keeps loaded whatever the budget says, so
-// with bigger models (car mods) those alone fill it: no other car model is loaded, models are dropped, and taxis are
-// soon the only cars on the streets. The budgets follow the size of the models in memory instead, so they hold about
-// as many models as the game's own budgets hold of its own models.
+// 50 MB). Everything counts: the shared car textures (vehshare) and the taxi, police, emergency, train, helicopter and
+// boat models it keeps loaded whatever the budget says. With bigger models and textures (car mods, HD packs) those
+// alone fill it: no other car model is loaded, and taxis are soon most of the cars on the streets. The budgets follow
+// the size of the models in memory instead, so they hold as many models as the game's own budgets hold of its own
+// models, and the car budget also holds the shared textures whatever their size. The models are paid from the
+// streaming budget of the world, which grows by what they hold beyond the game's own budgets (StreamingBudget):
+// otherwise a car mod's traffic takes its room from the city around it. When the address space gets short, that
+// growth goes back with the world's.
+// Traffic and Pedestrian Variety (High, Very High) gives the budgets room for two or four times as many models, so more
+// different cars and people are on the streets at once (the game picks each new car or ped from the models in memory).
 namespace PopulationBudget
 {
-    // MB per model in memory: the game's own models average about 3.2 (cars) and 4.4 (peds), so with these its own
-    // budgets are kept
-    constexpr float fStockVehicleModelMB = 3.6f;
+    // MB per model in memory: the game's own models average about 3.2 (cars) and 4.4 (peds), and its shared car
+    // textures take 1.6, so with these its own budgets are kept
+    constexpr float fStockVehicleModelMB = 3.3f;
     constexpr float fStockPedModelMB = 4.9f;
-    constexpr float fMaxModelScale = 4.0f;
+    constexpr float fStockVehicleSharedMB = 1.6f;
 
     GameRef<int32_t> nVehicleBudget;
     GameRef<int32_t> nPedBudget;
+
+    // Bytes of the shared car textures, the car memory the population streaming starts a session with
+    int32_t nVehicleShared = 0;
 
     // Loaded model groups of the population streaming: 64 model indices each, -1 after the last
     constexpr ptrdiff_t VehicleGroups[] = { 0x000, 0x100, 0x200, 0x300 };
@@ -1110,27 +1276,37 @@ namespace PopulationBudget
     constexpr ptrdiff_t VehicleMemory = 0x70C;
     constexpr ptrdiff_t PedMemory = 0x708;
 
+    // A model can be in two groups (the police models of the zone are in its car group too) but is in memory once
     int32_t CountModels(uintptr_t population, std::span<const ptrdiff_t> groups)
     {
+        std::array<int32_t, 4 * 64> seen;
         int32_t count = 0;
         for (auto group : groups)
         {
             auto models = reinterpret_cast<const int32_t*>(population + group);
             for (int32_t i = 0; i < 64 && models[i] >= 0; i++)
-                count++;
+            {
+                if (std::find(seen.begin(), seen.begin() + count, models[i]) == seen.begin() + count)
+                    seen[count++] = models[i];
+            }
         }
         return count;
     }
 
     // How much bigger than the game's own the models in memory are, from at least a few of them
-    float ModelScale(uintptr_t population, std::span<const ptrdiff_t> groups, ptrdiff_t memory, float stockMB)
+    float ModelScale(uintptr_t population, std::span<const ptrdiff_t> groups, int32_t bytes, float stockMB)
     {
         auto count = CountModels(population, groups);
-        auto bytes = *reinterpret_cast<const int32_t*>(population + memory);
         if (count < 3 || bytes <= 0)
             return 1.0f;
-        return std::clamp(bytes / (count * stockMB * 1048576.0f), 1.0f, fMaxModelScale);
+        return std::max(1.0f, bytes / (count * stockMB * 1048576.0f));
     }
+
+    // Traffic and Pedestrian Variety: Original, High, Very High, as many models at once as Original holds
+    constexpr float aVarietyModels[] = { 1.0f, 2.0f, 4.0f };
+
+    // Of the 100 VehicleStructs (limits.ixx); Very High loads up to about 45
+    constexpr int32_t nMaxPopulationCarModels = 64;
 
     void Update(uintptr_t population)
     {
@@ -1138,10 +1314,49 @@ namespace PopulationBudget
         static int32_t nStockVehicleBudget = nVehicleBudget;
         static int32_t nStockPedBudget = nPedBudget;
 
-        auto vehicles = ModelScale(population, VehicleGroups, VehicleMemory, fStockVehicleModelMB);
-        auto peds = ModelScale(population, PedGroups, PedMemory, fStockPedModelMB);
-        nVehicleBudget = static_cast<int32_t>(nStockVehicleBudget * vehicles);
-        nPedBudget = static_cast<int32_t>(nStockPedBudget * peds);
+        auto vehicleBytes = *reinterpret_cast<const int32_t*>(population + VehicleMemory);
+        auto pedBytes = *reinterpret_cast<const int32_t*>(population + PedMemory);
+        auto vehicles = ModelScale(population, VehicleGroups, vehicleBytes - nVehicleShared, fStockVehicleModelMB);
+        auto peds = ModelScale(population, PedGroups, pedBytes, fStockPedModelMB);
+
+        // Traffic and Pedestrian Variety: room for more models at once, as far as the address space allows it
+        static auto variety = FusionFixSettings.GetRef("PREF_POPULATIONVARIETY");
+        auto models = aVarietyModels[std::clamp(variety->get(), 0, static_cast<int32_t>(std::size(aVarietyModels)) - 1)];
+        auto more = 1.0f + (models - 1.0f) * StreamingBudget::fVariety.load(std::memory_order_relaxed);
+
+        // The game's room for car models beyond its shared textures, scaled, and the shared textures
+        constexpr auto nStockVehicleShared = static_cast<int64_t>(fStockVehicleSharedMB * 1048576.0f);
+        auto VehicleBudget = [vehicles](float more)
+        {
+            return std::max<int64_t>(nStockVehicleBudget, nVehicleShared + static_cast<int64_t>((nStockVehicleBudget - nStockVehicleShared) * vehicles * more));
+        };
+        auto originalVehicleBudget = VehicleBudget(1.0f);
+        auto originalPedBudget = static_cast<int64_t>(nStockPedBudget * peds);
+        auto vehicleBudget = VehicleBudget(models);
+        auto pedBudget = static_cast<int64_t>(originalPedBudget * models);
+
+        // The growth goes back with the world's while the address space is short, the variety's first
+        auto room = StreamingBudget::fRoom.load(std::memory_order_relaxed);
+        auto Budget = [room](int64_t budget, int32_t stock)
+        {
+            return static_cast<int32_t>(std::min<int64_t>(stock + static_cast<int64_t>((budget - stock) * room), INT32_MAX));
+        };
+        nVehicleBudget = Budget(VehicleBudget(more), nStockVehicleBudget);
+        nPedBudget = Budget(static_cast<int64_t>(originalPedBudget * more), nStockPedBudget);
+
+        // Each car model in memory takes a VehicleStruct, and a full pool crashes the game: past this many in the
+        // population's groups no more are loaded, so parked, mission and the player's cars keep theirs
+        if (CountModels(population, VehicleGroups) >= nMaxPopulationCarModels)
+            nVehicleBudget = std::min<int32_t>(nVehicleBudget, std::max(vehicleBytes, nStockVehicleBudget));
+
+        // What the models hold beyond the game's own budgets. A cut budget doesn't free the models at once: the game
+        // deletes them one by one, so the world keeps paying for them until then.
+        auto Extra = [](int32_t bytes, int64_t budget, int32_t stock)
+        {
+            return static_cast<int32_t>(std::max<int64_t>(0, std::min<int64_t>(bytes, budget) - stock));
+        };
+        StreamingBudget::nPopulationExtra = Extra(vehicleBytes, vehicleBudget, nStockVehicleBudget) + Extra(pedBytes, pedBudget, nStockPedBudget);
+        StreamingBudget::nVarietyBytes = Extra(vehicleBytes, vehicleBudget, static_cast<int32_t>(originalVehicleBudget)) + Extra(pedBytes, pedBudget, static_cast<int32_t>(originalPedBudget));
     }
 }
 
@@ -1155,21 +1370,26 @@ public:
             SettingsReader reader;
 
             // Let Windows schedule the main thread across the process's allowed CPUs.
+            // CPU affinity mods (Mjolnir IV) patch the same call before us; then there is nothing left to do.
             auto mainAffinity = hook::pattern("6A 01 8B F1 FF 15 ? ? ? ? 50 FF 15 ? ? ? ? E8");
-            injector::MakeNOP(mainAffinity.get_first(0), 2, true);
-            injector::MakeNOP(mainAffinity.get_first(4), 13, true);
+            if (!mainAffinity.empty())
+            {
+                injector::MakeNOP(mainAffinity.get_first(0), 2, true);
+                injector::MakeNOP(mainAffinity.get_first(4), 13, true);
+            }
 
             // Wake as soon as the next streaming read completes instead of sleeping between semaphore polls.
+            // Neither variant matches when another mod has already changed this loop; leave it to that mod.
             auto readWait = hook::pattern("56 57 8B F9 33 F6 39 B7 ? ? ? ? 74 ? 8B FF 8B 87 ? ? ? ? 40 33 C9 83 F8 08 0F 44 C1 8B 84 87 ? ? ? ? FF 70 0C E8 ? ? ? ?");
+            auto readWaitOld = hook::pattern("56 57 8B F1 33 FF 39 BE ? ? ? ? 0F 84 ? ? ? ? 8B 86 ? ? ? ? 83 C0 01 83 F8 08 75 ? 33 C0 8B 84 86 ? ? ? ? 8B 48 0C 51 E8 ? ? ? ?");
             if (!readWait.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
             {
                 injector::MakeCALL(readWait.get_first(0x29), StreamingReadWait::WaitForRead, true);
                 injector::WriteMemory<uint8_t>(hook::pattern("6A 0A E8 ? ? ? ? 83 C6 0A 33 C0 83 C4 04 81 FE E8 03 00 00 0F 44 F0").get_first(1), 0, true);
             }
-            else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+            else if (!readWaitOld.empty()) // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
             {
-                readWait = hook::pattern("56 57 8B F1 33 FF 39 BE ? ? ? ? 0F 84 ? ? ? ? 8B 86 ? ? ? ? 83 C0 01 83 F8 08 75 ? 33 C0 8B 84 86 ? ? ? ? 8B 48 0C 51 E8 ? ? ? ?");
-                injector::MakeCALL(readWait.get_first(0x2D), StreamingReadWait::WaitForRead, true);
+                injector::MakeCALL(readWaitOld.get_first(0x2D), StreamingReadWait::WaitForRead, true);
                 injector::WriteMemory<uint8_t>(hook::pattern("6A 0A E8 ? ? ? ? 83 C7 0A 83 C4 04 81 FF E8 03 00 00 75 ? 33 FF").get_first(1), 0, true);
             }
 
@@ -1177,6 +1397,9 @@ public:
             if (!pattern.empty()) // 1.0.8.0, 1.1.3.0, 1.2.0.32, 1.2.0.43, 1.2.0.59
             {
                 grcDevice::shGetAvailableVideoMemory = safetyhook::create_inline(pattern.get_first(0), grcDevice::GetAvailableVideoMemory);
+
+                pattern = find_pattern("83 EC 0C E8 ? ? ? ? 84 C0 74 ? E8 ? ? ? ? 83 F8 01 77 ? A1", "51 E8 ? ? ? ? 84 C0 74 ? E8 ? ? ? ? 83 F8 01 77 ? A1");
+                grcResourceCache::GetRenderTargetMemory = pattern.get_first<int64_t (__cdecl)()>(0);
 
                 pattern = find_pattern("55 8B EC 83 E4 ? F3 0F 10 55 ? 83 EC", "55 8B EC 83 E4 ? D9 45 ? 83 EC ? 53 56 57 51 D9 1C 24 8B D9");
                 grcResourceCache::shGetAvailableFreeMemory = safetyhook::create_inline(pattern.get_first(0), grcResourceCache::GetAvailableFreeMemory);
@@ -1218,6 +1441,37 @@ public:
                     PopulationBudget::Update(regs.ebp);
                 });
             }
+
+            // The population streaming's session start, its car memory set to the shared car textures
+            pattern = hook::pattern("03 44 24 ? 83 C4 18 89 86 0C 07 00 00");
+            if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59: in eax
+            {
+                static auto VehicleSharedHook = safetyhook::create_mid(pattern.get_first(7), [](SafetyHookContext& regs)
+                {
+                    PopulationBudget::nVehicleShared = regs.eax;
+                });
+            }
+            else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0: in edx
+            {
+                pattern = hook::pattern("03 D1 89 96 0C 07 00 00");
+                static auto VehicleSharedHook = safetyhook::create_mid(pattern.get_first(2), [](SafetyHookContext& regs)
+                {
+                    PopulationBudget::nVehicleShared = regs.edx;
+                });
+            }
+
+            // The streaming arena: the buddy allocator of 160 MB that holds the system memory part of every streamed
+            // resource, built once at startup. Its blocks are powers of two, so with the big resources of texture packs
+            // and car mods, or a bigger streaming budget, it ends up in pieces too small for the next one long before it
+            // is full. The game then deletes what it has loaded, least used first, until a block of that size is free:
+            // buildings and roads around the player disappear and are loaded again. 400 MB instead: room for the 200 MB
+            // the streaming may use of it (stream.ini) at any rounding (the game's own smaller arena below 1.4 GB of
+            // RAM stays).
+            injector::WriteMemory<uint32_t>(hook::pattern("BF 00 80 02 00").get_first(1), 400 * 1024, true);
+
+            // The streaming's make-room pass deleting its next model
+            pattern = find_pattern("8D 41 48 50 FF 74 24 08 E8 ? ? ? ? C2 04 00", "8B 54 24 04 8D 41 48 50 52 E8 ? ? ? ? C2 04 00");
+            StreamingBudget::shDeleteNext = safetyhook::create_inline(pattern.get_first(0), StreamingBudget::DeleteNext);
 
             // Force the -nomemrestrict commandline arg. Fixes delayed streaming in some circumstances although not when Texture Quality is either Medium or Low.
             pattern = hook::pattern("83 3D ? ? ? ? ? 0F 85 ? ? ? ? A1 ? ? ? ? 85 C0 74");

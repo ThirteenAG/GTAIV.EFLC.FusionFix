@@ -58,6 +58,78 @@ namespace CCamSys
     GameRef<uint8_t> bCameraPlayerMotionBlurMask;
 }
 
+namespace DrawListEnd
+{
+    // The render thread runs a draw list until a command with the 14-bit id of the list's end command. A list of more
+    // than 16383 commands repeats ids (the reflection list gets there in dense areas), so it stopped early and skipped
+    // the rest: the reflection's forced paraboloid technique stayed on and the next shadow draw crashed in
+    // grmShader::Bind. Only the end command itself ends a list.
+    uintptr_t pEndDrawListVTable = 0;
+    uintptr_t pNextCommand = 0;
+    uintptr_t pListEnd = 0;
+
+    // 1.2.0.x: the command in edi, the end id in ebx
+    __declspec(naked) void IsListEnd()
+    {
+        __asm
+        {
+            mov     eax, [edi]
+            cmp     eax, pEndDrawListVTable
+            jne     next
+            mov     eax, [edi + 4]
+            and     eax, 0x3FFF
+            cmp     ebx, eax
+            jne     next
+            jmp     dword ptr [pListEnd]
+        next:
+            jmp     dword ptr [pNextCommand]
+        }
+    }
+
+    // 1.0.7.0 - 1.1.3.0: the command in esi
+    __declspec(naked) void IsListEndLegacy()
+    {
+        __asm
+        {
+            mov     ecx, [esi]
+            cmp     ecx, pEndDrawListVTable
+            jne     next
+            mov     ecx, [esi + 4]
+            and     ecx, 0x3FFF
+            cmp     ebx, ecx
+            jne     next
+            jmp     dword ptr [pListEnd]
+        next:
+            jmp     dword ptr [pNextCommand]
+        }
+    }
+
+    void Install()
+    {
+        // CEndDrawListDC constructor
+        auto pattern = hook::pattern("C7 06 ? ? ? ? E8 ? ? ? ? 8B C6 C7 05 ? ? ? ? 01 00 00 00");
+        pEndDrawListVTable = *pattern.get_first<uintptr_t>(2);
+
+        // The draw list loop, after each command: id & 0x3FFF, compare with the end id, loop
+        pattern = hook::pattern("FF 50 04 8B 47 04 25 FF 3F 00 00 3B D8 75");
+        if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+        {
+            pNextCommand = resolve_next_displacement(pattern.get_first(13)).value();
+            pListEnd = uintptr_t(pattern.get_first(15));
+            injector::MakeNOP(pattern.get_first(3), 12, true);
+            injector::MakeJMP(pattern.get_first(3), IsListEnd, true);
+        }
+        else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+        {
+            pattern = hook::pattern("FF D0 8B 4E 04 81 E1 FF 3F 00 00 3B D9 75");
+            pNextCommand = resolve_next_displacement(pattern.get_first(13)).value();
+            pListEnd = uintptr_t(pattern.get_first(15));
+            injector::MakeNOP(pattern.get_first(2), 13, true);
+            injector::MakeJMP(pattern.get_first(2), IsListEndLegacy, true);
+        }
+    }
+}
+
 uint32_t nRadarZoomDelay = 0;
 
 namespace CRadarNY
@@ -287,23 +359,6 @@ namespace CWater
         static auto DeferBufferFlipHook = safetyhook::create_mid(pStore, DeferBufferFlip);
         if (!DeferBufferFlipHook)
             (void)CommitBufferFlipHook.disable();
-    }
-}
-
-namespace CTaskManager
-{
-    uintptr_t (__thiscall* FindActiveTaskByType)(uintptr_t taskManager, int type);
-
-    void Init()
-    {
-        auto pattern = hook::pattern("68 19 04 00 00 83 C1 44 E8 ? ? ? ? 80");
-        if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-            FindActiveTaskByType = (decltype(FindActiveTaskByType))injector::GetBranchDestination(pattern.get_first(8)).as_int();
-        else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-        {
-            pattern = hook::pattern("55 56 57 33 FF 8B E9 33 C0 8D A4 24 00 00 00 00 39 7C 85 00");
-            FindActiveTaskByType = (decltype(FindActiveTaskByType))pattern.get_first(0);
-        }
     }
 }
 
@@ -545,7 +600,7 @@ namespace FixtureLights
         bool processed;
     };
     std::vector<Fixture> fixtures; // Sorted by entity
-    uint32_t lastSearch = 0;
+    int32_t searchPosition = 0;
 
     float* pCameraPosition = nullptr;
 
@@ -557,24 +612,54 @@ namespace FixtureLights
         return dx * dx + dy * dy + dz * dz < SearchRange * SearchRange;
     }
 
-    // Lampposts are objects, or dummy objects before they become objects; other fixtures are part of the map
+    // Lampposts are objects, or dummy objects before they become objects; other fixtures are part of the map. The pools
+    // hold tens of thousands of slots: each frame searches the next part of them, all of them every SearchFrames frames
     void Search()
     {
-        fixtures.clear();
-        for (auto pool : { CObject::GetObjectsPool(), *EntityLights::pDummyPool, *EntityLights::pBuildingPool })
+        rage::fwPool<void*>* pools[] = { CObject::GetObjectsPool(), *EntityLights::pDummyPool, *EntityLights::pBuildingPool };
+        int32_t total = 0;
+        for (auto pool : pools)
+            total += pool ? pool->GetSize() : 0;
+        if (searchPosition >= total)
+            searchPosition = 0;
+        auto end = std::min(total, searchPosition + (total + int32_t(SearchFrames) - 1) / int32_t(SearchFrames));
+
+        // The part's earlier results, and those of pools that are gone
+        std::erase_if(fixtures, [&](const Fixture& fixture)
         {
-            for (int32_t i = 0; pool && i < pool->GetSize(); i++)
+            int32_t start = 0;
+            for (auto pool : pools)
+            {
+                if (fixture.pool == pool)
+                    return start + fixture.index >= searchPosition && start + fixture.index < end;
+                start += pool ? pool->GetSize() : 0;
+            }
+            return true;
+        });
+
+        bool found = false;
+        int32_t start = 0;
+        for (auto pool : pools)
+        {
+            auto size = pool ? pool->GetSize() : 0;
+            for (auto i = std::max(searchPosition - start, 0); i < size && start + i < end; i++)
             {
                 auto entity = (uintptr_t)pool->GetSlot(i);
                 if (entity && IsNear(entity))
                 {
                     auto modelInfo = EntityLights::ModelInfo(entity);
                     if (modelInfo && EntityLights::CBaseModelInfo__GetNum2dEffects((void*)modelInfo) > 0)
+                    {
                         fixtures.push_back({ pool, i, entity, false });
+                        found = true;
+                    }
                 }
             }
+            start += size;
         }
-        std::sort(fixtures.begin(), fixtures.end(), [](const Fixture& a, const Fixture& b) { return a.entity < b.entity; });
+        searchPosition = end;
+        if (found)
+            std::sort(fixtures.begin(), fixtures.end(), [](const Fixture& a, const Fixture& b) { return a.entity < b.entity; });
     }
 
     void NoteProcessed(uintptr_t entity)
@@ -601,12 +686,106 @@ namespace FixtureLights
                 Process(fixture.entity);
             fixture.processed = false;
         }
+        Search();
+    }
+}
 
-        if (*CTimer::m_frameCount - lastSearch >= SearchFrames)
+// TV videos are Bink movies that Bink decodes straight into the textures shown on the screen. The game gives Bink the
+// pointers from one lock of each texture when the movie opens; each frame it locks only the textures of the frame being
+// decoded and never hands Bink the new pointers. Bink also reads the previous frame, from textures that aren't locked.
+// That works only while a texture's pixels stay at one address: with -managed (Direct3D keeps the pixels) under DXVK
+// or wined3d, or with the texture copies of memory.ixx (mapped only while locked), Bink writes and reads memory that is
+// gone and the game crashes in binkw32 when a TV shows. Every frame's textures are locked while Bink decodes, and Bink
+// gets the pointers of these locks.
+namespace BinkFrameBuffers
+{
+    // BINKFRAMEBUFFERS: TotalFrames, YABufferWidth, YABufferHeight, cRcBBufferWidth, cRcBBufferHeight, FrameNum, then per
+    // frame the Y, cR, cB and A planes, each { Allocate, Buffer, BufferPitch }
+    constexpr ptrdiff_t TotalFramesOffset = 0x00;
+    constexpr ptrdiff_t FrameNumOffset = 0x14;
+    constexpr ptrdiff_t FramesOffset = 0x18;
+    constexpr ptrdiff_t FrameSize = 0x30;
+    constexpr ptrdiff_t PlaneSize = 0x0C;
+    constexpr int32_t nPlanes = 4;
+
+    // The movie: Bink handle, its frame buffers, the textures (4 per frame), their count, the lock of each texture
+    constexpr ptrdiff_t FrameBuffersOffset = 0x04;
+    constexpr ptrdiff_t TexturesOffset = 0x08;
+    constexpr ptrdiff_t LocksOffset = 0x10;
+    constexpr ptrdiff_t LockSize = 0x20;      // grcTextureLock: MipLevel, Base, Pitch, ...
+
+    ptrdiff_t LockSlot = 0;                   // grcTexture vtable: lock, unlock right after it
+    bool bLockTakesFlags = false;
+
+    std::vector<uint8_t> Locks;
+    std::vector<uintptr_t> Locked;
+
+    void* Texture(uintptr_t movie, int32_t index)
+    {
+        return reinterpret_cast<void**>(*reinterpret_cast<uintptr_t*>(movie + TexturesOffset))[index];
+    }
+
+    void Lock(void* texture, void* lock)
+    {
+        auto fn = (*reinterpret_cast<void***>(texture))[LockSlot];
+        if (bLockTakesFlags)
+            reinterpret_cast<bool(__thiscall*)(void*, int32_t, int32_t, void*, int32_t)>(fn)(texture, 0, 0, lock, 3);
+        else
+            reinterpret_cast<bool(__thiscall*)(void*, int32_t, int32_t, void*)>(fn)(texture, 0, 0, lock);
+    }
+
+    void Unlock(void* texture, void* lock)
+    {
+        auto fn = (*reinterpret_cast<void***>(texture))[LockSlot + 1];
+        reinterpret_cast<void(__thiscall*)(void*, void*)>(fn)(texture, lock);
+    }
+
+    // After the game locked the textures of the frame about to be decoded (into the movie's first 4 locks)
+    void LockAll(uintptr_t movie)
+    {
+        auto fb = *reinterpret_cast<uintptr_t*>(movie + FrameBuffersOffset);
+        auto nFrames = *reinterpret_cast<int32_t*>(fb + TotalFramesOffset);
+        auto next = *reinterpret_cast<int32_t*>(fb + FrameNumOffset) + 1;
+        if (next >= nFrames)
+            next = 0;
+
+        Locks.resize(size_t(nFrames) * nPlanes * LockSize);
+        Locked.clear();
+        for (int32_t frame = 0; frame < nFrames; frame++)
         {
-            lastSearch = *CTimer::m_frameCount;
-            Search();
+            for (int32_t plane = 0; plane < nPlanes; plane++)
+            {
+                auto texture = Texture(movie, frame * nPlanes + plane);
+                if (!texture)
+                    continue;
+
+                uint8_t* lock = nullptr;
+                if (frame == next)
+                    lock = reinterpret_cast<uint8_t*>(*reinterpret_cast<uintptr_t*>(movie + LocksOffset) + plane * LockSize);
+                else
+                {
+                    lock = &Locks[(frame * nPlanes + plane) * LockSize];
+                    std::fill_n(lock, LockSize, 0);
+                    Lock(texture, lock);
+                    Locked.push_back(frame * nPlanes + plane);
+                }
+
+                auto bink = fb + FramesOffset + frame * FrameSize + plane * PlaneSize;
+                if (*reinterpret_cast<int32_t*>(bink))
+                {
+                    *reinterpret_cast<uintptr_t*>(bink + 4) = *reinterpret_cast<uintptr_t*>(lock + 4);
+                    *reinterpret_cast<uint32_t*>(bink + 8) = *reinterpret_cast<uint32_t*>(lock + 8);
+                }
+            }
         }
+    }
+
+    // After the game unlocked its textures
+    void UnlockAll(uintptr_t movie)
+    {
+        for (auto index : Locked)
+            Unlock(Texture(movie, index), &Locks[index * LockSize]);
+        Locked.clear();
     }
 }
 
@@ -638,6 +817,38 @@ namespace AudioSubmixLocks
     }
 }
 
+namespace VehicleHorn
+{
+    bool (__thiscall* GetHornState)(uintptr_t audioEntity) = nullptr;
+
+    bool __fastcall GetHornStateUnlessWrecked(uintptr_t audioEntity)
+    {
+        constexpr ptrdiff_t VehicleOffset = 0x820; // audVehicleAudioEntity
+        constexpr ptrdiff_t StatusOffset = 0x28;   // CEntity
+        constexpr uint32_t StatusMask = 0x7C00;    // status, bits 10-14
+        constexpr uint32_t Wrecked = 3 << 10;
+
+        auto vehicle = *reinterpret_cast<const uintptr_t*>(audioEntity + VehicleOffset);
+        auto status = *reinterpret_cast<const uint32_t*>(vehicle + StatusOffset) & StatusMask;
+        return status != Wrecked && GetHornState(audioEntity);
+    }
+
+    void Install()
+    {
+        // audVehicleAudioEntity::UpdateHornAndSiren calls GetHornState for fresh requests. Replay can use the cached state.
+        void* call = nullptr;
+        auto pattern = hook::pattern("8B CF E8 ? ? ? ? 8A C8 88 8F 41 0B 00 00 EB ? 8A 8F 41 0B 00 00");
+        if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+            call = pattern.get_first(2);
+        else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+            call = hook::get_pattern("8B CE E8 ? ? ? ? 88 86 41 0B 00 00 EB 06 8A 86 41 0B 00 00", 2);
+
+        // The native update calls rage::audSound::StopAndForget when a held horn's request goes false.
+        GetHornState = (decltype(GetHornState))injector::GetBranchDestination(call).as_int();
+        injector::MakeCALL(call, GetHornStateUnlessWrecked, true);
+    }
+}
+
 class Fixes
 {
 public:
@@ -645,6 +856,8 @@ public:
     {
         FusionFix::onInitEvent() += []()
         {
+            DrawListEnd::Install();
+
             auto pattern = hook::pattern("83 EC 08 53 55 8B D9 56 57 8D 83 5C 04 00 00 50 8D 4C 24 14 E8 ? ? ? ? 83 BB 48 04 00 00 08");
             if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
             {
@@ -653,10 +866,48 @@ public:
                 pattern = hook::pattern("83 EC 08 53 8B 5C 24 14 55 56 8B F1 57 80 BE 59 04 00 00 00");
                 AudioSubmixLocks::shMix = safetyhook::create_inline(pattern.get_first(0), AudioSubmixLocks::Mix);
             }
+
+            // Bink frame buffers: the game's lock call in its per-frame loop gives the vtable slot and the arguments
+            pattern = hook::pattern("8B 11 6A 03 03 C7 50 6A 00 6A 00 FF 52 4C");
+            if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+            {
+                BinkFrameBuffers::LockSlot = 0x4C / 4;
+                BinkFrameBuffers::bLockTakesFlags = true;
+            }
+            else
+            {
+                pattern = hook::pattern("8B 40 4C 6A 03 03 D7 52 6A 00 6A 00 FF D0");
+                if (!pattern.empty()) // 1.0.8.0, 1.1.3.0
+                {
+                    BinkFrameBuffers::LockSlot = 0x4C / 4;
+                    BinkFrameBuffers::bLockTakesFlags = true;
+                }
+                else // 1.0.7.0, 1.1.2.0
+                {
+                    pattern = hook::pattern("8B 40 48 03 D7 52 6A 00 6A 00 FF D0");
+                    pattern.get_first(0);
+                    BinkFrameBuffers::LockSlot = 0x48 / 4;
+                    BinkFrameBuffers::bLockTakesFlags = false;
+                }
+            }
+
+            // Movie in esi: after the lock loop, before BinkDoFrame; after the unlock loop
+            pattern = find_pattern("81 FF 80 00 00 00 7C ? FF 36 8B 3D", "81 FF 80 00 00 00 7C ? 8B 0E 8B 3D");
+            static auto BinkLockHook = safetyhook::create_mid(pattern.get_first(8), [](SafetyHookContext& regs)
+            {
+                BinkFrameBuffers::LockAll(regs.esi);
+            });
+            pattern = hook::pattern("81 FF 80 00 00 00 7C ? 5F 5D C6 46 60 01");
+            static auto BinkUnlockHook = safetyhook::create_mid(pattern.get_first(8), [](SafetyHookContext& regs)
+            {
+                BinkFrameBuffers::UnlockAll(regs.esi);
+            });
         };
 
         FusionFix::onInitEventAsync() += []()
         {
+            VehicleHorn::Install();
+
             SettingsReader reader;
 
             // [MAIN]
@@ -862,7 +1113,6 @@ public:
                 }
             }
 
-            CTaskManager::Init();
             LadderTopMount::Init();
 
             // Camera centering delay/turn speed

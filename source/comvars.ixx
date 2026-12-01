@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <D3D9Types.h>
+#include <mutex>
 
 export module comvars;
 
@@ -1282,6 +1283,7 @@ export namespace rage
         GRCFMT_L8,
         GRCFMT_D24S8 = 0xE,
         GRCFMT_X8R8G8B8 = 0x10,
+        GRCFMT_NULL = 0x11,
     };
 
     inline std::vector<std::pair<grcTextureFormat, D3DFORMAT>> m_Formats
@@ -1755,7 +1757,13 @@ export namespace rage
         }
 
         static inline std::unordered_map<std::string, grcTexturePC*> TextureCache;
+
+    private:
+        // The game and the render thread can register render targets concurrently during startup.
+        static inline std::mutex RTCacheMutex;
         static inline std::unordered_map<std::string, grcRenderTargetPC*> RTCache;
+
+    public:
         static inline SafetyHookInline shCreateTexture{};
         static grcTexturePC* __fastcall CreateTexture(grcTextureFactoryPC* _this, void* edx, const char* name, void* a3)
         {
@@ -1801,6 +1809,7 @@ export namespace rage
 
             auto ret = shCreateRT.stdcall<grcRenderTargetPC*>(name, a2, width, height, bitsPerPixel, desc);
 
+            std::lock_guard lock(RTCacheMutex);
             RTCache[name] = ret;
             return ret;
         }
@@ -1814,9 +1823,16 @@ export namespace rage
 
         static grcRenderTargetPC* GetRTByName(const char* name)
         {
-            if (RTCache.contains(name))
-                return RTCache[name];
+            std::lock_guard lock(RTCacheMutex);
+            if (auto it = RTCache.find(name); it != RTCache.end())
+                return it->second;
             return nullptr;
+        }
+
+        static void RemoveRTByName(const char* name)
+        {
+            std::lock_guard lock(RTCacheMutex);
+            RTCache.erase(name);
         }
 
         static grcTexturePC* FindTextureByRawPointer(IDirect3DTexture9* ptr)
@@ -1831,6 +1847,7 @@ export namespace rage
 
         static grcRenderTargetPC* FindRTByRawPointer(IDirect3DTexture9* ptr)
         {
+            std::lock_guard lock(RTCacheMutex);
             for (auto& [name, rt] : RTCache)
             {
                 if (rt->mD3DTexture == ptr)
@@ -2293,6 +2310,11 @@ export namespace CPlayer
 export namespace CPlayerPed
 {
     uintptr_t (__thiscall* GetControlFromPlayer)(uintptr_t playerPed) = nullptr;
+}
+
+export namespace CTaskManager
+{
+    uintptr_t (__thiscall* FindActiveTaskByType)(uintptr_t taskManager, int type) = nullptr;
 }
 
 export enum class eRagdollTriggerTypes : uint32_t
@@ -3357,6 +3379,16 @@ public:
         {
             pattern = hook::pattern("80 B9 18 02 00 00 00 75 0E 80 B9 19 02 00 00 00 74 05 E9 ? ? ? ? 33 C0 C3");
             CPlayerPed::GetControlFromPlayer = reinterpret_cast<decltype(CPlayerPed::GetControlFromPlayer)>(pattern.get_first(0));
+        }
+
+        pattern = hook::pattern("68 19 04 00 00 83 C1 44 E8 ? ? ? ? 80");
+        if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+            CTaskManager::FindActiveTaskByType = reinterpret_cast<decltype(CTaskManager::FindActiveTaskByType)>(
+                injector::GetBranchDestination(pattern.get_first(8)).as_int());
+        else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+        {
+            pattern = hook::pattern("55 56 57 33 FF 8B E9 33 C0 8D A4 24 00 00 00 00 39 7C 85 00");
+            CTaskManager::FindActiveTaskByType = reinterpret_cast<decltype(CTaskManager::FindActiveTaskByType)>(pattern.get_first());
         }
 
         pattern = find_pattern("55 8B EC 83 E4 F0 83 EC 48 56 57 E8 ? ? ? ? 84 C0 74 31 8B 7D 08 8B 75 0C", "55 8B EC 83 E4 F0 83 EC 34 53 56 57 E8 ? ? ? ? 84 C0 74 31");

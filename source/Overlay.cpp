@@ -1,4 +1,5 @@
 #include <common.hxx>
+#ifdef ASI_OVERLAY
 #include <Commctrl.h>
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
@@ -10,9 +11,10 @@
 import common;
 import settings;
 
-// In-game settings overlay (Ctrl+F10 / Back + Start), the hub-style editor of every loaded plugin's ASI Settings, including
-// Advanced settings. The game's own Fusion Fix menu stays the regular menu. Library: the overlay of FusionFixUtils
-// (external/FusionFixUtils/overlay); adapter structure as in Max Payne 3 Fusion Fix (same RAGE input paths).
+// In-game settings overlay (Ctrl+F10 / Back + Start), Debug builds only: the hub-style editor of every loaded plugin's
+// ASI Settings, including Advanced settings. The game's own Fusion Fix menu stays the regular menu. Library: the overlay
+// of FusionFixUtils (external/FusionFixUtils/overlay); adapter structure as in Max Payne 3 Fusion Fix (same RAGE input
+// paths).
 namespace GTAIVOverlay
 {
     namespace
@@ -33,6 +35,7 @@ namespace GTAIVOverlay
         using GetPad = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
         std::atomic<GetPad> getPad = nullptr;
         std::atomic<DWORD> activePad = 0;
+        std::atomic<bool> padConnected = false;
         void FeedPad(const XINPUT_GAMEPAD& pad);
         decltype(&GetProcAddress) resolveProc = GetProcAddress;
         decltype(&GetKeyboardState) keyboardState = GetKeyboardState;
@@ -106,6 +109,11 @@ namespace GTAIVOverlay
         {
             auto original = getPad.load();
             auto result = original ? original(index, state) : ERROR_DEVICE_NOT_CONNECTED;
+            if (result == ERROR_SUCCESS && !padConnected)
+            {
+                activePad = index;
+                padConnected = true;
+            }
             if (result == ERROR_SUCCESS && state && index == activePad) FeedPad(state->Gamepad);
             if (result == ERROR_SUCCESS && state && BlocksInput()) state->Gamepad = {};
             return result;
@@ -162,8 +170,27 @@ namespace GTAIVOverlay
                 if (auto module = GetModuleHandleW(L"xinput1_3.dll"))
                     getPad = original = reinterpret_cast<GetPad>(GetProcAddress(module, "XInputGetState"));
             }
+            // Asking an empty slot searches for a device (about 0.15 ms): ask the pad in use each frame, and while none is
+            // connected one slot a second (the game's own reads of a connected pad find it sooner)
+            static DWORD nextSlot = 0, lastSearch = 0;
             XINPUT_STATE state{};
-            if (original) for (DWORD i = 0; i < 4; ++i) if (original(i, &state) == ERROR_SUCCESS) { activePad = i; break; }
+            if (original && padConnected && original(activePad, &state) != ERROR_SUCCESS)
+            {
+                padConnected = false;
+                state = {};
+            }
+            if (original && !padConnected && GetTickCount() - lastSearch >= 1000)
+            {
+                lastSearch = GetTickCount();
+                if (original(nextSlot, &state) == ERROR_SUCCESS)
+                {
+                    activePad = nextSlot;
+                    padConnected = true;
+                }
+                else
+                    state = {};
+                nextSlot = (nextSlot + 1) % 4;
+            }
             FeedPad(state.Gamepad);
         }
     }
@@ -194,6 +221,8 @@ namespace GTAIVOverlay
                     ui.Value("Graphics API asked for", std::string(FusionFixGraphicsApi::Name(graphics.requested)) + ": " + graphics.why);
                 if (graphics.dxvk == FusionFixGraphicsApi::DxvkFile::Known || graphics.dxvk == FusionFixGraphicsApi::DxvkFile::Custom)
                     ui.Value("DXVK (vulkan.dll)", graphics.dxvk == FusionFixGraphicsApi::DxvkFile::Known ? "FusionFixHub's build" : "own build");
+                if (graphics.systemDxvk)
+                    ui.Value("DXVK", "the system's (Wine)");
                 if (graphics.driverLoaded)
                 {
                     char caps[16];
@@ -222,7 +251,6 @@ namespace GTAIVOverlay
     {
         if (!device) return;
         lastDevice = device;
-        overlay.hotkey = SettingsPlugin().Int("MAIN.OverlayHotkey");
         auto language = FusionFixSettings.Get("PREF_CURRENT_LANGUAGE");
         overlay.fallbackLanguage = languages[language >= 0 && language < int32_t(std::size(languages)) ? language : 0];
         overlay.pretransformed = true; // GTA IV: fixed-function T&L outputs black, see OverlayD3D9.hpp
@@ -284,3 +312,4 @@ namespace GTAIVOverlay
         }
     } adapter;
 }
+#endif
