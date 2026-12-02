@@ -20,6 +20,9 @@ std::vector<std::future<void>> initializationFutures;
 // lost-device callbacks, once the frame's work in progress has finished, until its reset callbacks.
 namespace DeviceChange
 {
+    std::atomic<bool> bChanging = false;
+    std::atomic<int32_t> nFrameWork = 0;
+
     // Update thread, the game's lost-device callbacks: before it releases its resources
     void __fastcall OnLost()
     {
@@ -37,7 +40,8 @@ namespace DeviceChange
     // Render thread, at the game's last EndScene of a frame
     void EndScene(LPDIRECT3DDEVICE9 device)
     {
-        if (FrameWork work{}; work)
+        nFrameWork++;
+        if (!bChanging)
         {
             FusionFix::onEndScene().executeAll();
             FusionFix::onAfterEndScene().executeAll();
@@ -46,6 +50,7 @@ namespace DeviceChange
             // The in-game settings overlay on top of everything, after the automation grab (clean previews)
             GTAIVOverlay::Present(device);
         }
+        nFrameWork--;
     }
 }
 

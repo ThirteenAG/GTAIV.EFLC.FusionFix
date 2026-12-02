@@ -1,4 +1,6 @@
-// Effect passes and representative draw layouts for startup shader preparation.
+// Startup shader preparation. GenericPasses: passes drawn with a vertex layout made from their vertex shader's inputs.
+// Draws: the vertex layouts, render targets, render states and textures the game draws a pass with, as recorded from
+// its own draws in the intros and benchmarks of IV, TLAD and TBoGT; a pass is drawn once for each of its entries.
 #pragma once
 
 namespace ShaderWarmUp::IntroProfiles

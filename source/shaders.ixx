@@ -2,12 +2,10 @@ module;
 
 #include <common.hxx>
 #include <concepts>
-#include <memory>
 #include <mutex>
 #include <set>
 #include <unordered_set>
 #include <unordered_map>
-#include <fstream>
 #include <atomic>
 #include <tuple>
 #include <chrono>
@@ -59,12 +57,25 @@ int GetFusionShaderID(T pShader)
     return -1;
 }
 
-// After the logos, draw shared effects with representative vertex layouts and render targets.
-// Later loading screens prepare shader pairs from newly loaded effects.
+// The graphics driver compiles a pair of vertex and pixel shader the first time something is drawn with it, on its
+// own thread, and the frame waits for it: 20 to 90 ms whenever a material comes into view for the first time since
+// the game was started. The passes of the effects are drawn once with a triangle of no size behind the loading screen
+// of a game being loaded: for the first game loaded for as long as it is shown, so nothing is left to compile while
+// playing, and for effects loaded later a few at a time and for a limited time (what is left waits for the next loading
+// screen). The driver compiles them after the draws, and whatever waits for the driver next (a texture lock, the
+// present) waits for all of them: a batch of pairs is drawn only once the driver has finished the one before, so the
+// loading screen keeps being shown and the game keeps loading. The first game's batches grow while the driver keeps up
+// within a frame and shrink when it doesn't. The effects of the models the streaming has loaded go first, in the order
+// they were loaded.
+// With Shader Precompilation, the effects loaded at startup are drawn after the logos, before the menu, while the
+// loading screen shows "Precompiling Shaders...": each pass with its own render states and, for the passes in
+// shaderwarmupprofiles.hpp, with the vertex layouts, render targets and textures the game draws it with, since the
+// driver compiles a pair again for each of those it is used with.
 #include "shaderwarmupprofiles.hpp"
 
 namespace ShaderWarmUp
 {
+    // Fusion Fix's own passes for the startup preparation, set by the modules that draw them
     export inline std::atomic<HRESULT(*)()> prepareAmbientOcclusion{};
     export inline std::atomic<void(*)(IDirect3DDevice9*, IDirect3DVertexShader9*)> preparePostFxDraws{};
     export inline std::atomic<void(*)(IDirect3DDevice9*)> prepareReflectionDraw{};
@@ -80,19 +91,22 @@ namespace ShaderWarmUp
     {
         IDirect3DVertexShader9* pVertexShader{};
         IDirect3DPixelShader9* pPixelShader{};
-        std::vector<std::pair<D3DRENDERSTATETYPE, DWORD>> States;
-        std::string Name;
+        std::vector<std::pair<D3DRENDERSTATETYPE, DWORD>> States;   // The pass's own render states (startup)
+        std::string Name;                                           // effect:technique:pass (startup)
     };
 
     std::mutex Lock;
-    std::vector<uintptr_t> Effects, UsedEffects;
+    std::vector<uintptr_t> Effects;         // Loaded, their pairs not collected yet
+    std::vector<uintptr_t> UsedEffects;     // A loaded model has a shader of it, its pairs not moved to the front yet
     std::unordered_set<uintptr_t> Used;
+
+    // Render thread
     std::set<std::tuple<IDirect3DVertexShader9*, IDirect3DPixelShader9*, std::vector<std::pair<D3DRENDERSTATETYPE, DWORD>>>> KnownVariants;
-    std::set<std::pair<IDirect3DVertexShader9*, IDirect3DPixelShader9*>> LoadingPairs;
-    std::unordered_map<uintptr_t, std::vector<Pair>> Pairs;
+    std::set<std::pair<IDirect3DVertexShader9*, IDirect3DPixelShader9*>> LoadingPairs;     // Drawn already
+    std::unordered_map<uintptr_t, std::vector<Pair>> Pairs;     // By effect
     std::vector<Pair> First;
 
-    // Called on the render thread while collecting the optional passes supplied by FusionFix.
+    // A pair of Fusion Fix's own passes, from the callbacks above (render thread)
     export void QueueScreenPass(const char* name, IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps)
     {
         if (!vs || !ps) return;
@@ -101,7 +115,8 @@ namespace ShaderWarmUp
         ps->AddRef();
     }
 
-    const int32_t* TranslateRenderState{};
+    constexpr uint32_t nRenderStates = 43;  // grceRenderState values, the size of the two tables below
+    const int32_t* TranslateRenderState{};  // grceRenderState to D3DRENDERSTATETYPE, -1 for none
     const DWORD* grcEffect__sm_DefaultRenderStates{};
 
     enum class Startup { Waiting, Preparing, Complete };
@@ -114,8 +129,6 @@ namespace ShaderWarmUp
     void** CHud__Component{};
     const unsigned* CHud__iNumComponents{};
     const unsigned *loadingCaptionIndex{}, *subtitleIndex{};
-    decltype(D3DXGetShaderInputSemantics)* GetInputSemantics{};
-    decltype(D3DXGetShaderOutputSemantics)* GetOutputSemantics{};
 
     SafetyHookInline grcEffect__Init_Hook, grmShaderFx__grmShaderFx_Hook;
     void RecordEffect(uintptr_t effect)
@@ -149,6 +162,8 @@ namespace ShaderWarmUp
         return ret;
     }
 
+    // grcEffect: techniques (16 bytes each, with their passes of 32 bytes), vertex and fragment programs (12 bytes
+    // each, the Direct3D shader last); a pass starts with its vertex program's index, its fragment program's is at 12
     template<typename T>
     T* Shader(uintptr_t programs, uint32_t index)
     {
@@ -157,6 +172,8 @@ namespace ShaderWarmUp
         return *reinterpret_cast<T**>(*reinterpret_cast<uintptr_t*>(programs) + index * 12 + 8);
     }
 
+    // The pairs of the effects loaded since the last time, held until they are drawn, and those of the effects found
+    // in use to the front
     void Collect()
     {
         std::vector<uintptr_t> effects, used;
@@ -190,8 +207,8 @@ namespace ShaderWarmUp
                         // rage::grcEffect::Technique::Pass::Bind translates the authored states through this PC table.
                         auto states = reinterpret_cast<uint32_t*>(pass[6]);
                         auto count = *reinterpret_cast<uint16_t*>(reinterpret_cast<uintptr_t>(pass) + 28);
-                        for (uint32_t s = 0; TranslateRenderState && s < count; s++)
-                            if (states[s * 2] < 43 && TranslateRenderState[states[s * 2]] != -1)
+                        for (uint32_t s = 0; s < count; s++)
+                            if (states[s * 2] < nRenderStates && TranslateRenderState[states[s * 2]] != -1)
                                 pair.States.emplace_back(static_cast<D3DRENDERSTATETYPE>(TranslateRenderState[states[s * 2]]), states[s * 2 + 1]);
                         if (!KnownVariants.emplace(pair.pVertexShader, pair.pPixelShader, pair.States).second)
                             continue;
@@ -478,7 +495,7 @@ namespace ShaderWarmUp
         if (FAILED(result)) return result;
         D3DXSEMANTIC semantics[32]{};
         UINT count = 32;
-        result = GetInputSemantics(code.data(), semantics, &count);
+        result = D3DXGetShaderInputSemantics(code.data(), semantics, &count);
         if (FAILED(result) || !count || count > 16) return D3DERR_INVALIDCALL;
         std::vector<D3DVERTEXELEMENT9> elements;
         for (UINT i = 0; i < count; i++)
@@ -513,7 +530,7 @@ namespace ShaderWarmUp
         if (FAILED(result)) return result;
         D3DXSEMANTIC outputs[16]{};
         UINT outputCount = 16, targetCount = 1;
-        result = GetOutputSemantics(code.data(), outputs, &outputCount);
+        result = D3DXGetShaderOutputSemantics(code.data(), outputs, &outputCount);
         if (FAILED(result) || outputCount > 16) return D3DERR_INVALIDCALL;
         for (UINT i = 0; i < outputCount; i++)
             if (outputs[i].Usage == D3DDECLUSAGE_COLOR)
@@ -526,7 +543,7 @@ namespace ShaderWarmUp
         device->SetViewport(&viewport);
         if (FAILED(result = device->SetVertexShader(pair.pVertexShader))) return result;
         if (FAILED(result = device->SetPixelShader(pair.pPixelShader))) return result;
-        for (uint32_t s = 0; s < 43; s++)
+        for (uint32_t s = 0; s < nRenderStates; s++)
             if (TranslateRenderState[s] != -1)
                 if (FAILED(result = device->SetRenderState(static_cast<D3DRENDERSTATETYPE>(TranslateRenderState[s]), grcEffect__sm_DefaultRenderStates[s]))) return result;
         device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
@@ -639,11 +656,8 @@ namespace ShaderWarmUp
         return result;
     }
 
-#include "shaderpreloadcaption.hpp"
-
     void Finish()
     {
-        Caption::Stop();
         KnownVariants.clear();
         if (completion) { completion->Release(); completion = nullptr; }
         startup = Startup::Complete;
@@ -667,17 +681,16 @@ namespace ShaderWarmUp
         }
     }
 
-    bool legacyPreload{};
+    bool bCE = true;
 
     void SetPreparationCaption(SafetyHookContext& regs)
     {
         if (!PreparationCaptionDue()) return;
-        Caption::CaptionFrame();
         // Resume inside LoadingRenderFunction before CHudComponent::SetValue. CE takes the text in EAX.
         const auto text = reinterpret_cast<uintptr_t>(L"Precompiling Shaders...");
-        if (legacyPreload)
+        if (!bCE)
         {
-            // Legacy pushes ECX as the text, then looks up the HUD component with EDX.
+            // Older versions push ECX as the text, then look up the HUD component with EDX.
             regs.ecx = text;
             regs.edx = *loadingCaptionIndex;
         }
@@ -685,9 +698,15 @@ namespace ShaderWarmUp
         regs.eip = loadingCaptionAssignResume;
     }
 
-    int64_t nTicksLeft{}, nLastFrame{};
-    uint32_t nPairsLeft{}, nLoadedBefore{};
-    bool bLoading{}, bDrewLastFrame{}, bFirstGame = true;
+    // A loading screen's time is the whole of its frames in which pairs were drawn: the compiling shows in the frame,
+    // not in the draws
+    int64_t nTicksLeft = 0;
+    uint32_t nPairsLeft = 0;
+    int64_t nLastFrame = 0;
+    uint32_t nLoadedBefore = 0;
+    bool bLoading = false;
+    bool bDrewLastFrame = false;
+    bool bFirstGame = true;
 
     // The end of the batch drawn last, while the driver works on it
     IDirect3DQuery9* pBatchDone = nullptr;
@@ -760,8 +779,7 @@ namespace ShaderWarmUp
                 started = GetTickCount64();
                 if (auto prepare = prepareAmbientOcclusion.load()) prepare();
             }
-            Caption::collect = false; // The following draws belong to the preload.
-            if (GetTickCount64() - started > 120000) { Finish(); return; }
+            if (GetTickCount64() - started > 120000) { Finish(); return; } // Two minutes at most, the menu comes then
             if (completion)
             {
                 auto result = completion->GetData(nullptr, 0, D3DGETDATA_FLUSH);
@@ -775,7 +793,6 @@ namespace ShaderWarmUp
                     if (Effects.empty()) { Finish(); return; }
                 }
             }
-            if (Caption::frame) Caption::Update(device);
             // Yield to the loading loop between passes when a cold driver takes longer to compile them.
             auto result = DrawStartupBatch(device, std::chrono::steady_clock::now() + std::chrono::milliseconds(4));
             if (FAILED(result)) { Finish(); return; }
@@ -855,135 +872,111 @@ namespace ShaderWarmUp
 
     void Install()
     {
-        auto effectInitSite = hook::pattern("81 EC 04 01 00 00 53 55 56 57 8B F9 E8 ? ? ? ? 8B 9C 24 18 01 00 00 85 DB 0F 84");
-        auto shaderFxCtorSite = hook::pattern("81 EC 04 04 00 00 53 56 57 8B F1 E8 ? ? ? ? 8B 9C 24 14 04 00 00 53 8D 4E 14 C7 06");
-        legacyPreload = effectInitSite.empty() && shaderFxCtorSite.empty();
-        if (legacyPreload)
+        // CE: the start of grcEffect::Init and of grmShaderFx::grmShaderFx(rage::datResource&)
+        auto pattern = hook::pattern("81 EC 04 01 00 00 53 55 56 57 8B F9 E8 ? ? ? ? 8B 9C 24 18 01 00 00 85 DB 0F 84");
+        bCE = !pattern.empty();
+        if (bCE)
         {
-            // EDI holds the effect before the successful grcEffect::Init epilogue pops it.
-            // grmShaderFx::grmShaderFx(rage::datResource&) returns the constructed shader with mov eax, edi.
-            effectInitSite = hook::pattern("56 E8 ? ? ? ? 8B CE E8 ? ? ? ? 5F 5E 5D B0 01 5B 81 C4 0C 01 00 00 C2 08 00");
-            shaderFxCtorSite = hook::pattern("57 E8 ? ? ? ? 57 E8 ? ? ? ? 8B C7 81 C4 00 04 00 00 C2 04 00");
-        }
-        if (effectInitSite.size() != 1 || shaderFxCtorSite.size() != 1) return;
-        auto dll = GetD3DX9_43DLL();
-        GetInputSemantics = reinterpret_cast<decltype(GetInputSemantics)>(GetProcAddress(dll, "D3DXGetShaderInputSemantics"));
-        GetOutputSemantics = reinterpret_cast<decltype(GetOutputSemantics)>(GetProcAddress(dll, "D3DXGetShaderOutputSemantics"));
-
-        // Pass::Bind translates grceRenderState to D3DRS. grcEffect::SetDefaultRenderState stores the indexed default.
-        auto passBind = hook::pattern(legacyPreload
-            ? "53 55 56 57 8B F8 0F B7 6F 1C 33 DB 85 ED 7E ? 8B 47 18 8B 0C D8 8B 0C 8D"
-            : "53 55 8B E9 56 0F B7 5D 1C 33 F6 57 85 DB 7E ? 8B 45 18 8D 14 F0 8B 02 8B 3C 85");
-        auto setDefaultRenderState = hook::pattern(legacyPreload
-            ? "8B 44 24 04 8B 0C 85 ? ? ? ? 83 F9 FF 8B 54 24 08 89 14 85 ? ? ? ? 74"
-            : "8B 44 24 04 8B 54 24 08 56 8B 34 85 ? ? ? ? 89 14 85 ? ? ? ? 83 FE FF 74 ? A1");
-        if (passBind.size() == 1 && setDefaultRenderState.size() == 1)
-        {
-            TranslateRenderState = *passBind.get_first<const int32_t*>(legacyPreload ? 25 : 27);
-            grcEffect__sm_DefaultRenderStates = *setDefaultRenderState.get_first<const DWORD*>(legacyPreload ? 21 : 19);
-        }
-        if (legacyPreload)
-        {
-            static auto effectInitReturnHook = safetyhook::create_mid(effectInitSite.get_first(13),
-                [](SafetyHookContext& regs) { RecordEffect(regs.edi); });
-            static auto shaderFxCtorReturnHook = safetyhook::create_mid(shaderFxCtorSite.get_first(12),
-                [](SafetyHookContext& regs) { RecordMaterial(regs.edi); });
-            if (!effectInitReturnHook || !shaderFxCtorReturnHook)
-            {
-                effectInitReturnHook = {};
-                shaderFxCtorReturnHook = {};
-                return;
-            }
+            grcEffect__Init_Hook = safetyhook::create_inline(pattern.get_first(), OnEffectInit);
+            pattern = hook::pattern("81 EC 04 04 00 00 53 56 57 8B F1 E8 ? ? ? ? 8B 9C 24 14 04 00 00 53 8D 4E 14 C7 06");
+            grmShaderFx__grmShaderFx_Hook = safetyhook::create_inline(pattern.get_first(), OnShaderFxResourceConstructed);
         }
         else
         {
-            grcEffect__Init_Hook = safetyhook::create_inline(effectInitSite.get_first(), OnEffectInit);
-            grmShaderFx__grmShaderFx_Hook = safetyhook::create_inline(shaderFxCtorSite.get_first(), OnShaderFxResourceConstructed);
-            if (!grcEffect__Init_Hook || !grmShaderFx__grmShaderFx_Hook)
+            // EDI holds the effect before the successful grcEffect::Init epilogue pops it.
+            pattern = hook::pattern("56 E8 ? ? ? ? 8B CE E8 ? ? ? ? 5F 5E 5D B0 01 5B 81 C4 0C 01 00 00 C2 08 00");
+            static auto effectInitReturnHook = safetyhook::create_mid(pattern.get_first(13), [](SafetyHookContext& regs)
             {
-                grcEffect__Init_Hook = {};
-                grmShaderFx__grmShaderFx_Hook = {};
-                return;
-            }
-        }
-        SettingsReader reader;
-        bool startupEnabled = GetInputSemantics && GetOutputSemantics && TranslateRenderState && grcEffect__sm_DefaultRenderStates &&
-            reader.ReadInteger("MAIN", "ShaderPrecompile", 1) != 0;
-        auto updateLoopWait = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ?");
-        auto bindLoadingRenderFunction = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D ? 24 1C ? 8D ? E0 0F 00 00");
-        // Hook the body of CLoadingScreens::Render reached by the RenderLoadingScreens trampoline.
-        auto loadingScreensRender = hook::pattern(legacyPreload
-            ? "55 8B EC 83 E4 F8 83 EC 20 53 55 56 33 ED 80 3D ? ? ? ? 00 57 0F 84"
-            : "55 8B EC 83 E4 F8 83 EC 20 80 3D ? ? ? ? 00 53 55 56 57 0F 84");
-        // CHud::CreateComponent reads iNumComponents before assigning a HUD slot.
-        auto createHudComponent = hook::pattern(legacyPreload
-            ? "A1 ? ? ? ? 8B 04 85 ? ? ? ? 85 C0 75 ? 68 1C 05 00 00"
-            : "A1 ? ? ? ? 8B 0C 85 ? ? ? ? 85 C9 75 ? 68 1C 05 00 00");
-        static SafetyHookMid CLoadingScreens__Render_Hook, loadingCaptionSelectHook;
-        if (startupEnabled && bindLoadingRenderFunction.size() == 1 && loadingScreensRender.size() == 1 && createHudComponent.size() == 1)
-        {
-            // CRenderThreadInterface::SetLoadingRenderFunction binds LoadingRenderFunction.
-            // Other loading callbacks contain the same HUD instructions.
-            renderThreadInterface = *bindLoadingRenderFunction.get_first<uintptr_t>(10);
-            CRenderThreadInterface__LoadingRenderFunction = *bindLoadingRenderFunction.get_first<uintptr_t>(22);
-            auto findCaption = [](std::string_view pattern)
-            {
-                return hook::make_range_pattern(CRenderThreadInterface__LoadingRenderFunction,
-                                                CRenderThreadInterface__LoadingRenderFunction + 0x400, pattern);
-            };
-            auto saveCaption = findCaption(legacyPreload
-                ? "8B 15 ? ? ? ? 8B 04 95 ? ? ? ? 6A FF 83 C0 6C 50 8D 8C 24"
-                : "A1 ? ? ? ? 6A FF 8B 04 85 ? ? ? ? 83 C0 6C 50 8D 84 24 ? ? ? ? 50 89 5C 24 ? E8");
-            auto selectCaption = findCaption(legacyPreload
-                ? "BE 02 00 00 00 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77"
-                : "84 DB 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77");
-            auto assignCaption = findCaption(legacyPreload
-                ? "51 8B 0C 95 ? ? ? ? E8 ? ? ? ? A1 ? ? ? ? 8B 0C 85 ? ? ? ? 6A 01 6A 01"
-                : "83 C4 08 8D 84 24 ? ? ? ? 8B 0D ? ? ? ? 50 8B 0C 8D ? ? ? ? E8 ? ? ? ? 8B 0D");
-            // LoadingRenderFunction deactivates the subtitle with CHudComponent::SetActive.
-            auto deactivateSubtitle = findCaption(legacyPreload
-                ? "8B 15 ? ? ? ? 8B 0C 95 ? ? ? ? 53 55 6A 01 6A 00 E8"
-                : "8B 0D ? ? ? ? 55 8B 0C 8D ? ? ? ? 6A 01 6A 00 E8");
-            if (saveCaption.size() == 1 && selectCaption.size() == 1 && assignCaption.size() == 1 && deactivateSubtitle.size() == 1)
-            {
-                CHud__Component = *saveCaption.get_first<void**>(legacyPreload ? 9 : 10);
-                subtitleIndex = *deactivateSubtitle.get_first<const unsigned*>(2);
-                CHud__iNumComponents = *createHudComponent.get_first<const unsigned*>(1);
-                loadingCaptionIndex = *saveCaption.get_first<const unsigned*>(legacyPreload ? 2 : 1);
-                loadingCaptionAssignResume = reinterpret_cast<uintptr_t>(assignCaption.get_first(legacyPreload ? 0 : 10));
-                loadingCaptionSelectHook = safetyhook::create_mid(selectCaption.get_first(legacyPreload ? 5 : 0), SetPreparationCaption);
-                if (loadingCaptionSelectHook)
-                    CLoadingScreens__Render_Hook = safetyhook::create_mid(loadingScreensRender.get_first(), DrawPreparationScreen);
-            }
-        }
-        if (!CLoadingScreens__Render_Hook || !loadingCaptionSelectHook) startupEnabled = false;
-        if (updateLoopWait.size() == 1)
-        {
-            // CApp::UpdateLoop has just tested bDisplayingIntroScreens. Clearing ZF keeps the loading loop
-            // running until the render thread finishes preparing the shared effects.
-            static auto CApp__UpdateLoop_Hook = safetyhook::create_mid(updateLoopWait.get_first(16), [](SafetyHookContext& regs)
-            {
-                if ((regs.eflags & 0x40) && startup == Startup::Waiting) startup = Startup::Preparing;
-                if (startup == Startup::Preparing) regs.eflags &= ~0x40;
+                RecordEffect(regs.edi);
             });
-            if (!CApp__UpdateLoop_Hook) startupEnabled = false;
+
+            // grmShaderFx::grmShaderFx(rage::datResource&) returns the constructed shader with mov eax, edi.
+            pattern = hook::pattern("57 E8 ? ? ? ? 57 E8 ? ? ? ? 8B C7 81 C4 00 04 00 00 C2 04 00");
+            static auto shaderFxCtorReturnHook = safetyhook::create_mid(pattern.get_first(12), [](SafetyHookContext& regs)
+            {
+                RecordMaterial(regs.edi);
+            });
         }
-        else startupEnabled = false;
-        if (!startupEnabled)
-        {
-            CLoadingScreens__Render_Hook = {};
-            loadingCaptionSelectHook = {};
-            startup = Startup::Complete;
-        }
+
         FusionFix::onEndScene() += Draw;
         FusionFix::onBeforeReset() += []()
         {
             if (completion) { completion->Release(); completion = nullptr; }
             Release();
             bDrewLastFrame = false; // The time spent resetting is outside the loading screen's draw budget.
-            if (startup == Startup::Preparing)
-                Caption::stop = true; // Use the native caption if the display mode changes during preload.
         };
+
+        if (!FusionFixSettings("PREF_SHADERPRECOMPILE") || !GetD3DX9_43DLL())
+        {
+            startup = Startup::Complete;
+            return;
+        }
+
+        // Pass::Bind translates grceRenderState to D3DRS. grcEffect::SetDefaultRenderState stores the indexed default.
+        pattern = hook::pattern(bCE
+            ? "53 55 8B E9 56 0F B7 5D 1C 33 F6 57 85 DB 7E ? 8B 45 18 8D 14 F0 8B 02 8B 3C 85"
+            : "53 55 56 57 8B F8 0F B7 6F 1C 33 DB 85 ED 7E ? 8B 47 18 8B 0C D8 8B 0C 8D");
+        TranslateRenderState = *pattern.get_first<const int32_t*>(bCE ? 27 : 25);
+        pattern = hook::pattern(bCE
+            ? "8B 44 24 04 8B 54 24 08 56 8B 34 85 ? ? ? ? 89 14 85 ? ? ? ? 83 FE FF 74 ? A1"
+            : "8B 44 24 04 8B 0C 85 ? ? ? ? 83 F9 FF 8B 54 24 08 89 14 85 ? ? ? ? 74");
+        grcEffect__sm_DefaultRenderStates = *pattern.get_first<const DWORD*>(bCE ? 19 : 21);
+
+        // CRenderThreadInterface::SetLoadingRenderFunction binds LoadingRenderFunction.
+        pattern = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D ? 24 1C ? 8D ? E0 0F 00 00");
+        renderThreadInterface = *pattern.get_first<uintptr_t>(10);
+        CRenderThreadInterface__LoadingRenderFunction = *pattern.get_first<uintptr_t>(22);
+
+        // Other loading callbacks contain the same HUD instructions: only LoadingRenderFunction is searched.
+        auto loadingRenderPattern = [](std::string_view bytes)
+        {
+            return hook::make_range_pattern(CRenderThreadInterface__LoadingRenderFunction, CRenderThreadInterface__LoadingRenderFunction + 0x400, bytes);
+        };
+        auto saveCaption = loadingRenderPattern(bCE
+            ? "A1 ? ? ? ? 6A FF 8B 04 85 ? ? ? ? 83 C0 6C 50 8D 84 24 ? ? ? ? 50 89 5C 24 ? E8"
+            : "8B 15 ? ? ? ? 8B 04 95 ? ? ? ? 6A FF 83 C0 6C 50 8D 8C 24");
+        loadingCaptionIndex = *saveCaption.get_first<const unsigned*>(bCE ? 1 : 2);
+        CHud__Component = *saveCaption.get_first<void**>(bCE ? 10 : 9);
+
+        // LoadingRenderFunction deactivates the subtitle with CHudComponent::SetActive.
+        auto deactivateSubtitle = loadingRenderPattern(bCE
+            ? "8B 0D ? ? ? ? 55 8B 0C 8D ? ? ? ? 6A 01 6A 00 E8"
+            : "8B 15 ? ? ? ? 8B 0C 95 ? ? ? ? 53 55 6A 01 6A 00 E8");
+        subtitleIndex = *deactivateSubtitle.get_first<const unsigned*>(2);
+
+        auto assignCaption = loadingRenderPattern(bCE
+            ? "83 C4 08 8D 84 24 ? ? ? ? 8B 0D ? ? ? ? 50 8B 0C 8D ? ? ? ? E8 ? ? ? ? 8B 0D"
+            : "51 8B 0C 95 ? ? ? ? E8 ? ? ? ? A1 ? ? ? ? 8B 0C 85 ? ? ? ? 6A 01 6A 01");
+        loadingCaptionAssignResume = reinterpret_cast<uintptr_t>(assignCaption.get_first(bCE ? 10 : 0));
+
+        auto selectCaption = loadingRenderPattern(bCE
+            ? "84 DB 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77"
+            : "BE 02 00 00 00 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77");
+        static auto loadingCaptionSelectHook = safetyhook::create_mid(selectCaption.get_first(bCE ? 0 : 5), SetPreparationCaption);
+
+        // CHud::CreateComponent reads iNumComponents before assigning a HUD slot.
+        pattern = hook::pattern(bCE
+            ? "A1 ? ? ? ? 8B 0C 85 ? ? ? ? 85 C9 75 ? 68 1C 05 00 00"
+            : "A1 ? ? ? ? 8B 04 85 ? ? ? ? 85 C0 75 ? 68 1C 05 00 00");
+        CHud__iNumComponents = *pattern.get_first<const unsigned*>(1);
+
+        // The body of CLoadingScreens::Render, reached by the RenderLoadingScreens trampoline
+        pattern = hook::pattern(bCE
+            ? "55 8B EC 83 E4 F8 83 EC 20 80 3D ? ? ? ? 00 53 55 56 57 0F 84"
+            : "55 8B EC 83 E4 F8 83 EC 20 53 55 56 33 ED 80 3D ? ? ? ? 00 57 0F 84");
+        static auto CLoadingScreens__Render_Hook = safetyhook::create_mid(pattern.get_first(), DrawPreparationScreen);
+
+        // CApp::UpdateLoop has just tested bDisplayingIntroScreens. Clearing ZF keeps the loading loop running until the
+        // render thread has drawn the shared effects.
+        pattern = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ?");
+        static auto CApp__UpdateLoop_Hook = safetyhook::create_mid(pattern.get_first(16), [](SafetyHookContext& regs)
+        {
+            constexpr uint32_t ZF = 0x40;
+            if ((regs.eflags & ZF) && startup == Startup::Waiting)
+                startup = Startup::Preparing;
+            if (startup == Startup::Preparing)
+                regs.eflags &= ~ZF;
+        });
     }
 }
 
