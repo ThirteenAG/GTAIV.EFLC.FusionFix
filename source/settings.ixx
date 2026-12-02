@@ -4774,7 +4774,7 @@ public:
             if (discovery.size() != 1 || language.size() != 1)
                 return;
 
-            // CE's local episode scan skips both CExtraContentManager::AddContent calls in Japanese.
+            // CExtraContentManager::BeginEnumerateContent skips both local episodes in Japanese on CE.
             injector::MakeNOP(discovery.get_first(10), 6, true);
             injector::MakeNOP(discovery.get_first(23), 6, true);
 
