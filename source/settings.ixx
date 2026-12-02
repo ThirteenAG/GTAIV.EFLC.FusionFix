@@ -5214,19 +5214,23 @@ public:
             }
 
             {
+                auto pattern = find_pattern(
+                    "83 EC ? A1 ? ? ? ? 33 C4 89 44 24 ? A1 ? ? ? ? 8B 0D ? ? ? ? 53 55 56 33 ED 57 33 FF 85 C0 0F 45 E8",  // 1.2.0.43, 1.2.0.59
+                    "83 EC 74 A1 ? ? ? ? 33 C4 89 44 24 70 A1 ? ? ? ? 53 55 56 57 33 FF 33 ED 85 C0");                       // 1.2.0.32
+                static const bool legacy = pattern.empty();
+                if (legacy)
+                    pattern = find_pattern("56 33 F6 FF 15 ? ? ? ? 25 FF 03 00 00 83 C0 F9 83 F8 12 77"); // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+
                 static SafetyHookInline shGetUserLanguage{};
                 auto GetUserLanguage = []() -> int
                 {
                     auto l = FusionFixSettings.LoadLanguagePref();
-                    if (l >= 0)
+                    // Legacy builds enable Japanese through the game's own region check.
+                    if (l >= 0 && !(legacy && l == eLANG_JAPANESE))
                         return l;
                     return shGetUserLanguage.call<int>();
                 };
 
-                auto pattern = find_pattern(
-                    "83 EC ? A1 ? ? ? ? 33 C4 89 44 24 ? A1 ? ? ? ? 8B 0D ? ? ? ? 53 55 56 33 ED 57 33 FF 85 C0 0F 45 E8",  // 1.2.0.43, 1.2.0.59
-                    "83 EC 74 A1 ? ? ? ? 33 C4 89 44 24 70 A1 ? ? ? ? 53 55 56 57 33 FF 33 ED 85 C0",                        // 1.2.0.32
-                    "56 33 F6 FF 15 ? ? ? ? 25 FF 03 00 00 83 C0 F9 83 F8 12 77");                                           // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
                 shGetUserLanguage = safetyhook::create_inline(pattern.get_first(0), static_cast<int(*)()>(GetUserLanguage));
             }
         };

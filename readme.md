@@ -82,6 +82,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 
 - **FOV**, adjusts in-game field of view
 - **Language**, switch languages in-game like in previous versions. Complete Edition also offers both episodes in Japanese when their Japanese text and fonts are installed through Fusion Overloader. Turn off Skip Menu to see the episode picker at startup.
+  On Patch 7 and Patch 8, a saved Japanese preference uses the language selected by the original game.
 - **Definition**, toggle the old fuzzy look from consoles
 - **Console Gamma**, restores contrasted look from consoles
 - **Console Auto Exposure**, restores the stronger auto exposure / eye adaptation effect from consoles
