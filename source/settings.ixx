@@ -2215,7 +2215,8 @@ private:
         auto prefPattern = hook::pattern("FF 34 FD ? ? ? ? 56 E8 ? ? ? ? 83 C4 08 85 C0 0F 84 ? ? ? ? 47 81 FF");
         legacyExecutable = prefPattern.empty(); // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
         if (legacyExecutable)
-            prefPattern = hook::pattern("8B 04 F5 ? ? ? ? 50 57 E8 ? ? ? ? 83 C4 08 85 C0 74 ? 83 C6 01 81 FE");
+            // The preference lookup continues into the screen-name table after the loop.
+            prefPattern = hook::pattern("8B 04 F5 ? ? ? ? 50 57 E8 ? ? ? ? 83 C4 08 85 C0 74 ? 83 C6 01 81 FE ? ? ? ? 7C ? 33 F6 8B 0C F5");
         auto prefNames = prefPattern.get_first<uint8_t>();
         auto originalNames = reinterpret_cast<MenuPrefs*>(*reinterpret_cast<uintptr_t*>(prefNames + 3) - offsetof(MenuPrefs, name));
         auto originalCount = *reinterpret_cast<uint32_t*>(prefNames + (legacyExecutable ? 26 : 27));
@@ -5279,20 +5280,23 @@ public:
             }
 
             {
-                static SafetyHookInline shGetUserLanguage{};
-                auto GetUserLanguage = []() -> int
+                static SafetyHookInline shGetLanguageFromSystemLanguage{};
+                auto GetConfiguredLanguage = []() -> int
                 {
                     auto l = FusionFixSettings.LoadLanguagePref();
                     if (l >= 0)
                         return l;
-                    return shGetUserLanguage.call<int>();
+                    return shGetLanguageFromSystemLanguage.call<int>();
                 };
 
-                auto pattern = find_pattern(
+                auto pattern = find_pattern<2>(
                     "83 EC ? A1 ? ? ? ? 33 C4 89 44 24 ? A1 ? ? ? ? 8B 0D ? ? ? ? 53 55 56 33 ED 57 33 FF 85 C0 0F 45 E8",  // 1.2.0.43, 1.2.0.59
-                    "83 EC 74 A1 ? ? ? ? 33 C4 89 44 24 70 A1 ? ? ? ? 53 55 56 57 33 FF 33 ED 85 C0",                        // 1.2.0.32
-                    "56 33 F6 FF 15 ? ? ? ? 25 FF 03 00 00 83 C0 F9 83 F8 12 77");                                           // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                shGetUserLanguage = safetyhook::create_inline(pattern.get_first(0), static_cast<int(*)()>(GetUserLanguage));
+                    "83 EC 74 A1 ? ? ? ? 33 C4 89 44 24 70 A1 ? ? ? ? 53 55 56 57 33 FF 33 ED 85 C0",                       // 1.2.0.32
+                    "56 33 F6 FF 15 ? ? ? ? 25 FF 03 00 00 83 C0 F9 83 F8 12 77",                                           // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                    "FF 15 ? ? ? ? 80 3D ? ? ? ? 00 B8 05 00 00 00 74 05 B8 06 00 00 00 C3",                                // 1.0.6.1, 1.0.7.1 (Russian)
+                    "FF 15 ? ? ? ? B8 06 00 00 00 C3");                                                                     // 1.0.5.2, 1.0.6.2 (Japanese)
+                if (pattern.size() == 1)
+                    shGetLanguageFromSystemLanguage = safetyhook::create_inline(pattern.get_first(0), static_cast<int(*)()>(GetConfiguredLanguage));
             }
         };
 
