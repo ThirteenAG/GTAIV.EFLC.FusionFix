@@ -1421,6 +1421,9 @@ public:
                                     if (std::any_of(defaultImgList.begin(), defaultImgList.end(), [&](const char* s) { return iequals(s, imgPath.c_str()); }))
                                         continue;
 
+                                    if (!JapaneseEpisodesEnabled && iequals(imgPath, "GTAIV.EFLC.FusionFix/TLAD/TLAD.Japanese.img"))
+                                        continue;
+
                                     if (CText::hasViceCityStrings() && imgPath == "GTAIV.EFLC.FusionFix/GTAIV.EFLC.FusionFix.img")
                                         continue;
 

@@ -4731,34 +4731,57 @@ int32_t __cdecl NATIVE_GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT(char* name)
     return ret;
 }
 
+export bool JapaneseEpisodesEnabled = false;
+
 class Settings
 {
-    static bool HasJapaneseEpisodeFiles(const std::filesystem::path& episode)
+    static bool PrepareJapaneseEpisodeManifest(const std::filesystem::path& episode, std::string& manifest)
     {
         std::error_code ec;
+        auto root = GetExeModulePath() / episode;
         for (auto file : { L"common/text/japanese.gxt", L"common/data/fonts_j.dat", L"pc/textures/fonts_j.wtd" })
         {
-            if (std::filesystem::file_size(episode / file, ec) == 0 || ec)
+            if (std::filesystem::file_size(root / file, ec) == 0 || ec)
                 return false;
         }
 
-        // Overloader resolves each resource independently, including the episode manifest.
-        std::ifstream content(episode / L"content.dat");
+        std::ifstream content(root / L"content.dat", std::ios::binary);
+        std::string data{ std::istreambuf_iterator<char>(content), {} };
+        std::istringstream lines(data);
         bool metrics = false, textures = false;
-        for (std::string line; std::getline(content, line);)
+        for (std::string line; std::getline(lines, line);)
         {
             std::istringstream fields(line);
-            std::string type, path;
-            if (!(fields >> type >> path))
+            std::string type, value;
+            if (!(fields >> type >> value))
                 continue;
-            if (iequals(type, "FONTDATJ") && iequals(path, "common/data/fonts_j.dat"))
+            if (iequals(type, "FONTDATJ"))
+            {
+                if (!iequals(value, "common/data/fonts_j.dat"))
+                    return false;
                 metrics = true;
-            else if (iequals(type, "FONTTXDJ") && iequals(path, "pc/textures/fonts_j.wtd"))
+            }
+            else if (iequals(type, "FONTTXDJ"))
+            {
+                if (!iequals(value, "pc/textures/fonts_j.wtd"))
+                    return false;
                 textures = true;
-            if (metrics && textures)
-                return true;
+            }
         }
-        return false;
+        if (data.empty() || content.bad())
+            return false;
+        if (metrics && textures)
+            return true;
+        if (!UAL::AddVirtualFileForOverloadW)
+            return false;
+
+        // Extend the active CE manifest, including any other episode overrides.
+        if (!metrics)
+            data += "\r\nFONTDATJ common/data/fonts_j.dat\r\n";
+        if (!textures)
+            data += "\r\nFONTTXDJ pc/textures/fonts_j.wtd\r\n";
+        manifest = std::move(data);
+        return true;
     }
 
 public:
@@ -4766,14 +4789,26 @@ public:
     {
         FusionFix::onInitEvent() += []()
         {
-            auto root = GetExeModulePath();
-            if (!HasJapaneseEpisodeFiles(root / L"TLAD") || !HasJapaneseEpisodeFiles(root / L"TBoGT"))
-                return;
-
             auto discovery = hook::pattern("80 3D ? ? ? ? 6A 56 8B F1 0F 84 ? ? ? ? 80 3D ? ? ? ? 00 0F 85 ? ? ? ?");
             auto language = hook::pattern("83 FE 05 75 14 80 3D ? ? ? ? 00 B9 06 00 00 00 B8 01 00 00 00 0F 45 C8");
             if (discovery.size() != 1 || language.size() != 1)
                 return;
+
+            std::array<std::filesystem::path, 2> episodes{ L"TLAD", L"TBoGT" };
+            std::array<std::string, 2> manifests;
+            for (size_t i = 0; i < episodes.size(); ++i)
+            {
+                if (!PrepareJapaneseEpisodeManifest(episodes[i], manifests[i]))
+                    return;
+            }
+            for (size_t i = 0; i < episodes.size(); ++i)
+            {
+                auto& data = manifests[i];
+                auto path = GetExeModulePath() / episodes[i] / L"content.dat";
+                if (!data.empty() && !UAL::AddVirtualFileForOverloadW(path.c_str(), reinterpret_cast<const uint8_t*>(data.data()), data.size(), 1000))
+                    return;
+            }
+            JapaneseEpisodesEnabled = true;
 
             // CExtraContentManager::BeginEnumerateContent skips both local episodes in Japanese on CE.
             injector::MakeNOP(discovery.get_first(10), 6, true);

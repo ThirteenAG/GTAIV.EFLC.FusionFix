@@ -13,10 +13,11 @@ call buildwtd.bat || exit /b 1
 call buildshaders.bat
 call buildgxt.bat || exit /b 1
 
-7z a "GTAIV.EFLC.FusionFix.zip" ".\data\*" ^
+7z a -uq0 "GTAIV.EFLC.FusionFix.zip" ".\data\*" ^
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.EFLC.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\TLAD.FusionFix ^
+-x!update\GTAIV.EFLC.FusionFix\TLAD.Japanese ^
 -x!update\GTAIV.EFLC.FusionFix\TBOGT.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\FusionTrees ^
 -x!update\GTAIV.EFLC.FusionFix\FusionLights ^

@@ -480,7 +480,7 @@ GTAIV_DIR=C:\Program Files (x86)\Steam\steamapps\common\Grand Theft Auto IV\GTAI
 
 The build then copies the built `GTAIV.EFLC.FusionFix.asi` into the `plugins` folder of that game folder, replacing the plugin that is already installed there, and debugging launches `GTAIV.exe` from there. The `.env` file is ignored by git. Without it, nothing is copied.
 
-The release build includes the Japanese text, episode fonts and scripts in the `update` folder. To rebuild these assets separately, run `buildgxt.bat`, `buildwtd.bat` and `buildimg.bat` from the repository root.
+The release build includes the Japanese text, episode fonts and scripts in the `update` folder. Complete Edition registers the Japanese fonts at startup and loads its TLAD gang-status scripts. If you installed an earlier Japanese test build, remove that build’s `update/TLAD/content.dat` and `update/TBoGT/content.dat`. Preserve any manifests you installed yourself. To rebuild these assets separately, run `buildgxt.bat`, `buildwtd.bat` and `buildimg.bat` from the repository root.
 
 # Reporting more issues
 
