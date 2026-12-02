@@ -9,7 +9,7 @@ rem d3d9.dll is only a pass-through to the system's d3d9.dll (source/d3d9)
 copy bin\d3d9.dll data\d3d9.dll
 
 call buildimg.bat
-call buildwtd.bat
+call buildwtd.bat || exit /b 1
 call buildshaders.bat
 call buildgxt.bat || exit /b 1
 
