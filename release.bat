@@ -11,7 +11,7 @@ copy bin\d3d9.dll data\d3d9.dll
 call buildimg.bat
 call buildwtd.bat
 call buildshaders.bat
-call buildgxt.bat
+call buildgxt.bat || exit /b 1
 
 7z a "GTAIV.EFLC.FusionFix.zip" ".\data\*" ^
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.EFLC.FusionFix ^
