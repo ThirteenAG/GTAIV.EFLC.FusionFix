@@ -115,7 +115,9 @@ def unpack_xtd(path, temp):
     cab = temp / "fonts.cab"
     cab.write_bytes(header + struct.pack("<IHH", first_block, count, 0x1103) + member + blocks)
     decoded = temp / "fonts.bin"
-    subprocess.run(["expand.exe", str(cab), str(decoded)], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(
+        ["expand.exe", cab.name, decoded.name], cwd=temp, check=True, stdout=subprocess.DEVNULL
+    )
     payload = decoded.read_bytes()
     assert len(payload) == total
     return payload[:cpu_size], payload[cpu_size:]

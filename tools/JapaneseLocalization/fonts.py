@@ -1,4 +1,5 @@
 import io
+import os
 import re
 import shutil
 import struct
@@ -188,8 +189,13 @@ def build(game, disc, builder, output, layouts, tables):
                 )
             ]
             target = temp / (ep + ".wtd")
+            # fftdc needs a directory component and accepts ANSI paths. The temporary
+            # input and output paths share a root, so their relative names are ASCII.
+            inputs = [".\\" + os.path.relpath(path, temp) for path in files]
             subprocess.run(
-                [str(builder), "-c_wtd_v8", str(target), "-d", *[str(p) for p in files]], check=True
+                [str(builder), "-c_wtd_v8", ".\\" + target.name, "-d", *inputs],
+                cwd=temp,
+                check=True,
             )
             entries = wtd_entries(target)
             assert set(entries) == {p.name for p in files}
