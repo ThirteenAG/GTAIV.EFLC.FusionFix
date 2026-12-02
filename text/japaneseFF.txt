@@ -1,6 +1,9 @@
 ﻿[MO_MOUSE]
 マウスのルック感度
 
+[LANG_J]
+日本語
+
 [WinterEvent0]
 ウィンターイベントが無効化されました
 
@@ -63,6 +66,12 @@
 
 [FF_HDRCAL_SDR]
 HDR出力がオンのとき、明るさの設定のキャリブレーション画面がここに表示されます。
+
+[TLAD_WEB_AOD]
+AOD Stick
+
+[TLAD_WEB_UR]
+UPTOWN RIDERS NAVEL PIERCING
 
 [DUMMY_l11]
 Dummy label.

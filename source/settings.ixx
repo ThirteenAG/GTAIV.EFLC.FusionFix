@@ -7,6 +7,7 @@ module;
 #include <span>
 #include <deque>
 #include <atomic>
+#include <sstream>
 #include <stdexcept>
 #include <asi_settings/asi_settings.hpp>
 #include <upscaler/graphics_api.h>
@@ -4731,9 +4732,56 @@ int32_t __cdecl NATIVE_GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT(char* name)
 
 class Settings
 {
+    static bool HasJapaneseEpisodeFiles(const std::filesystem::path& episode)
+    {
+        std::error_code ec;
+        for (auto file : { L"common/text/japanese.gxt", L"common/data/fonts_j.dat", L"pc/textures/fonts_j.wtd" })
+        {
+            if (std::filesystem::file_size(episode / file, ec) == 0 || ec)
+                return false;
+        }
+
+        // Overloader resolves each resource independently, including the episode manifest.
+        std::ifstream content(episode / L"content.dat");
+        bool metrics = false, textures = false;
+        for (std::string line; std::getline(content, line);)
+        {
+            std::istringstream fields(line);
+            std::string type, path;
+            if (!(fields >> type >> path))
+                continue;
+            if (iequals(type, "FONTDATJ") && iequals(path, "common/data/fonts_j.dat"))
+                metrics = true;
+            else if (iequals(type, "FONTTXDJ") && iequals(path, "pc/textures/fonts_j.wtd"))
+                textures = true;
+            if (metrics && textures)
+                return true;
+        }
+        return false;
+    }
+
 public:
     Settings()
     {
+        FusionFix::onInitEvent() += []()
+        {
+            auto root = GetExeModulePath();
+            if (!HasJapaneseEpisodeFiles(root / L"TLAD") || !HasJapaneseEpisodeFiles(root / L"TBoGT"))
+                return;
+
+            auto discovery = hook::pattern("80 3D ? ? ? ? 6A 56 8B F1 0F 84 ? ? ? ? 80 3D ? ? ? ? 00 0F 85 ? ? ? ?");
+            auto language = hook::pattern("83 FE 05 75 14 80 3D ? ? ? ? 00 B9 06 00 00 00 B8 01 00 00 00 0F 45 C8");
+            if (discovery.size() != 1 || language.size() != 1)
+                return;
+
+            // CE's local episode scan skips both CExtraContentManager::AddContent calls in Japanese.
+            injector::MakeNOP(discovery.get_first(10), 6, true);
+            injector::MakeNOP(discovery.get_first(23), 6, true);
+
+            // CFrontEnd::ProcessMenuInput uses this count for unlocked installations.
+            injector::WriteMemory<uint8_t>(language.get_first(13), 7, true);
+        };
+
         // The next pause menu starts at the screens' own options, not at a page or another category
         FusionFix::onMenuExitEvent() += []()
         {

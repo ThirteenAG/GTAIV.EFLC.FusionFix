@@ -1,6 +1,9 @@
 ﻿[MO_MOUSE]
 Чувствительность мыши (обзор)
 
+[LANG_J]
+Японский
+
 [WinterEvent0]
 Зимнее событие отключено
 
@@ -63,6 +66,12 @@ GTA IV необходимо перезапустить для применени
 
 [FF_HDRCAL_SDR]
 Калибровочные картинки настроек яркости появятся здесь, когда включен вывод HDR.
+
+[TLAD_WEB_AOD]
+AOD Dildo
+
+[TLAD_WEB_UR]
+UPTOWN RIDERS DOUBLE ENDER
 
 [DUMMY_l11]
 Dummy label.

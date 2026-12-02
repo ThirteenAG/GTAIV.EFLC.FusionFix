@@ -81,7 +81,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 #### Display
 
 - **FOV**, adjusts in-game field of view
-- **Language**, switch languages in-game like in previous versions
+- **Language**, switch languages in-game like in previous versions. Complete Edition also offers both episodes in Japanese when their Japanese text and fonts are installed through Fusion Overloader. Turn off Skip Menu to see the episode picker at startup.
 - **Definition**, toggle the old fuzzy look from consoles
 - **Console Gamma**, restores contrasted look from consoles
 - **Console Auto Exposure**, restores the stronger auto exposure / eye adaptation effect from consoles
@@ -478,6 +478,18 @@ GTAIV_DIR=C:\Program Files (x86)\Steam\steamapps\common\Grand Theft Auto IV\GTAI
 ```
 
 The build then copies the built `GTAIV.EFLC.FusionFix.asi` into the `plugins` folder of that game folder, replacing the plugin that is already installed there, and debugging launches `GTAIV.exe` from there. The `.env` file is ignored by git. Without it, nothing is copied.
+
+### Building the Japanese localization
+
+On Windows, initialize the repository submodules (`git submodule update --init --recursive`), build the Release plugin, and run the following from the repository root. The builder reads a stock PC Complete Edition 1.2.0.59 installation and an extracted Japanese Xbox 360 *Episodes from Liberty City* disc (media ID `198350D4`). The disc folder must contain `common.rpf`, `DLC1/DLC.rpf` and `DLC2/DLC.rpf`.
+
+```powershell
+.\buildgxt.bat
+python -m pip install Pillow==11.0.0 pycryptodome==3.23.0
+python tools/JapaneseLocalization/build.py --game "D:\Games\GTAIV" --disc "D:\EFLC-Japan" --output "D:\Japanese-FusionFix"
+```
+
+The builder was tested with Python 3.9. Choose a new output folder. Copy its `plugins` and `update` folders over a complete installation of this FusionFix version. Choose Japanese under Display → Language. Turn off Skip Menu to pick a different episode at startup. The original Japanese disc uses English headings for the pause-menu tabs.
 
 # Reporting more issues
 
