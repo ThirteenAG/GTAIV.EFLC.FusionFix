@@ -4735,7 +4735,13 @@ export bool JapaneseEpisodesEnabled = false;
 
 class Settings
 {
-    static bool PrepareJapaneseEpisodeManifest(const std::filesystem::path& episode, std::string& manifest)
+    struct EpisodeManifest
+    {
+        std::string data;
+        size_t originalSize = 0;
+    };
+
+    static bool PrepareJapaneseEpisodeManifest(const std::filesystem::path& episode, EpisodeManifest& manifest)
     {
         std::error_code ec;
         auto root = GetExeModulePath() / episode;
@@ -4748,6 +4754,8 @@ class Settings
         std::ifstream content(root / L"content.dat", std::ios::binary);
         std::string data{ std::istreambuf_iterator<char>(content), {} };
         std::istringstream lines(data);
+        if (data.starts_with("\xEF\xBB\xBF"))
+            lines.ignore(3);
         bool metrics = false, textures = false;
         for (std::string line; std::getline(lines, line);)
         {
@@ -4772,16 +4780,39 @@ class Settings
             return false;
         if (metrics && textures)
             return true;
-        if (!UAL::AddVirtualFileForOverloadW)
+        if (!UAL::AddVirtualFileForOverloadW || !UAL::AddVirtualPathForOverloadW || !UAL::GetOverloadedFilePathW)
             return false;
+        manifest.originalSize = data.size();
 
         // Extend the active CE manifest, including any other episode overrides.
         if (!metrics)
             data += "\r\nFONTDATJ common/data/fonts_j.dat\r\n";
         if (!textures)
             data += "\r\nFONTTXDJ pc/textures/fonts_j.wtd\r\n";
-        manifest = std::move(data);
+        manifest.data = std::move(data);
         return true;
+    }
+
+    static bool RegisterJapaneseEpisodeManifest(const std::filesystem::path& episode, const EpisodeManifest& manifest)
+    {
+        if (manifest.data.empty())
+            return true;
+
+        auto path = GetExeModulePath() / episode / L"content.dat";
+        bool copyOriginal = UAL::GetOverloadedFilePathW(path.c_str(), nullptr, 0);
+        if (!copyOriginal)
+        {
+            // An identity redirect resolves to disk for a stock file. An existing virtual file
+            // takes precedence and still has no physical overload path.
+            if (!UAL::AddVirtualPathForOverloadW(path.c_str(), path.c_str(), INT_MIN))
+                return false;
+            copyOriginal = UAL::GetOverloadedFilePathW(path.c_str(), nullptr, 0);
+        }
+
+        // Overloader appends to virtual files. Keep the original entries only when creating one.
+        size_t offset = copyOriginal ? 0 : manifest.originalSize;
+        auto bytes = reinterpret_cast<const uint8_t*>(manifest.data.data() + offset);
+        return UAL::AddVirtualFileForOverloadW(path.c_str(), bytes, manifest.data.size() - offset, 1000);
     }
 
 public:
@@ -4795,7 +4826,7 @@ public:
                 return;
 
             std::array<std::filesystem::path, 2> episodes{ L"TLAD", L"TBoGT" };
-            std::array<std::string, 2> manifests;
+            std::array<EpisodeManifest, 2> manifests;
             for (size_t i = 0; i < episodes.size(); ++i)
             {
                 if (!PrepareJapaneseEpisodeManifest(episodes[i], manifests[i]))
@@ -4803,9 +4834,7 @@ public:
             }
             for (size_t i = 0; i < episodes.size(); ++i)
             {
-                auto& data = manifests[i];
-                auto path = GetExeModulePath() / episodes[i] / L"content.dat";
-                if (!data.empty() && !UAL::AddVirtualFileForOverloadW(path.c_str(), reinterpret_cast<const uint8_t*>(data.data()), data.size(), 1000))
+                if (!RegisterJapaneseEpisodeManifest(episodes[i], manifests[i]))
                     return;
             }
             JapaneseEpisodesEnabled = true;

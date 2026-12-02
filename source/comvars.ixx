@@ -3082,6 +3082,8 @@ export enum eControllerButtons
 export namespace UAL
 {
     bool (WINAPI* GetOverloadPathW)(wchar_t* out, size_t out_size) = nullptr;
+    bool (WINAPI* GetOverloadedFilePathW)(const wchar_t* file, wchar_t* out, size_t outSize) = nullptr;
+    bool (WINAPI* AddVirtualPathForOverloadW)(const wchar_t* original, const wchar_t* target, int priority) = nullptr;
     bool (WINAPI* AddVirtualFileForOverloadW)(const wchar_t* virtualPath, const uint8_t* data, size_t size, int priority) = nullptr;
 }
 
@@ -3098,6 +3100,8 @@ public:
             if (IsModuleUAL(m))
             {
                 UAL::GetOverloadPathW = (decltype(UAL::GetOverloadPathW))GetProcAddress(m, "GetOverloadPathW");
+                UAL::GetOverloadedFilePathW = (decltype(UAL::GetOverloadedFilePathW))GetProcAddress(m, "GetOverloadedFilePathW");
+                UAL::AddVirtualPathForOverloadW = (decltype(UAL::AddVirtualPathForOverloadW))GetProcAddress(m, "AddVirtualPathForOverloadW");
                 UAL::AddVirtualFileForOverloadW = (decltype(UAL::AddVirtualFileForOverloadW))GetProcAddress(m, "AddVirtualFileForOverloadW");
                 break;
             }

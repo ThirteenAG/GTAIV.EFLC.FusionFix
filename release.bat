@@ -25,4 +25,4 @@ call buildgxt.bat || exit /b 1
 -x!FusionFixHub.exe ^
 -xr!*\.gitkeep
 
-exit /b 0
+exit /b %errorlevel%
