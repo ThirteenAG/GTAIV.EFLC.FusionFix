@@ -6,6 +6,13 @@ module;
 #include <set>
 #include <unordered_set>
 #include <unordered_map>
+#include <atomic>
+#include <tuple>
+#include <chrono>
+#include <d3dx9.h>
+#include <wrl/client.h>
+#include <map>
+#include <initializer_list>
 
 export module shaders;
 
@@ -60,8 +67,19 @@ int GetFusionShaderID(T pShader)
 // loading screen keeps being shown and the game keeps loading. The first game's batches grow while the driver keeps up
 // within a frame and shrink when it doesn't. The effects of the models the streaming has loaded go first, in the order
 // they were loaded.
+// With Shader Precompilation, the effects loaded at startup are drawn after the logos, before the menu, while the
+// loading screen shows "Precompiling Shaders...": each pass with its own render states and, for the passes in
+// shaderwarmupprofiles.hpp, with the vertex layouts, render targets and textures the game draws it with, since the
+// driver compiles a pair again for each of those it is used with.
+#include "shaderwarmupprofiles.hpp"
+
 namespace ShaderWarmUp
 {
+    // Fusion Fix's own passes for the startup preparation, set by the modules that draw them
+    export inline std::atomic<HRESULT(*)()> prepareAmbientOcclusion{};
+    export inline std::atomic<void(*)(IDirect3DDevice9*, IDirect3DVertexShader9*)> preparePostFxDraws{};
+    export inline std::atomic<void(*)(IDirect3DDevice9*)> prepareReflectionDraw{};
+    export inline std::atomic<D3DMULTISAMPLE_TYPE> reflectionSamples{ D3DMULTISAMPLE_NONE };
     constexpr uint32_t nFramePairs = 24;            // Per frame of the loading screen
     constexpr uint32_t nLoadingScreenPairs = 600;   // Per loading screen
     constexpr double fLoadingScreenMs = 1500.0;     // What one loading screen is held up by at most
@@ -71,8 +89,10 @@ namespace ShaderWarmUp
 
     struct Pair
     {
-        IDirect3DVertexShader9* pVertexShader;
-        IDirect3DPixelShader9* pPixelShader;
+        IDirect3DVertexShader9* pVertexShader{};
+        IDirect3DPixelShader9* pPixelShader{};
+        std::vector<std::pair<D3DRENDERSTATETYPE, DWORD>> States;   // The pass's own render states (startup)
+        std::string Name;                                           // effect:technique:pass (startup)
     };
 
     std::mutex Lock;
@@ -81,33 +101,64 @@ namespace ShaderWarmUp
     std::unordered_set<uintptr_t> Used;
 
     // Render thread
-    std::set<std::pair<IDirect3DVertexShader9*, IDirect3DPixelShader9*>> Known;
+    std::set<std::tuple<IDirect3DVertexShader9*, IDirect3DPixelShader9*, std::vector<std::pair<D3DRENDERSTATETYPE, DWORD>>>> KnownVariants;
+    std::set<std::pair<IDirect3DVertexShader9*, IDirect3DPixelShader9*>> LoadingPairs;     // Drawn already
     std::unordered_map<uintptr_t, std::vector<Pair>> Pairs;     // By effect
     std::vector<Pair> First;
 
-    SafetyHookInline shInitEffect = {};
-    bool __fastcall InitEffect(uintptr_t effect, void* edx, const char* name, int32_t path)
+    // A pair of Fusion Fix's own passes, from the callbacks above (render thread)
+    export void QueueScreenPass(const char* name, IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps)
     {
-        auto ret = shInitEffect.unsafe_fastcall<bool>(effect, edx, name, path);
-        if (ret)
-        {
-            std::lock_guard lock(Lock);
-            Effects.push_back(effect);
-        }
+        if (!vs || !ps) return;
+        First.push_back({ vs, ps, {}, name });
+        vs->AddRef();
+        ps->AddRef();
+    }
+
+    constexpr uint32_t nRenderStates = 43;  // grceRenderState values, the size of the two tables below
+    const int32_t* TranslateRenderState{};  // grceRenderState to D3DRENDERSTATETYPE, -1 for none
+    const DWORD* grcEffect__sm_DefaultRenderStates{};
+
+    enum class Startup { Waiting, Preparing, Complete };
+    std::atomic<Startup> startup{ Startup::Waiting };
+    IDirect3DQuery9* completion{};
+    std::atomic<uint64_t> started{};
+
+    uintptr_t renderThreadInterface{}, CRenderThreadInterface__LoadingRenderFunction{};
+    uintptr_t loadingCaptionAssignResume{};
+    void** CHud__Component{};
+    const unsigned* CHud__iNumComponents{};
+    const unsigned *loadingCaptionIndex{}, *subtitleIndex{};
+
+    SafetyHookInline grcEffect__Init_Hook, grmShaderFx__grmShaderFx_Hook;
+    void RecordEffect(uintptr_t effect)
+    {
+        std::lock_guard lock(Lock);
+        Effects.push_back(effect);
+    }
+
+    bool __fastcall OnEffectInit(uintptr_t effect, void* edx, const char* name, int32_t path)
+    {
+        auto ret = grcEffect__Init_Hook.unsafe_fastcall<bool>(effect, edx, name, path);
+        if (ret) RecordEffect(effect);
         return ret;
     }
 
-    // grmShaderFx made from a resource: the shader of a loaded model, with its effect at 0x18
-    SafetyHookInline shLoadShader = {};
-    uintptr_t __fastcall LoadShader(uintptr_t shader, void* edx, void* resource)
+    // The grmShaderFx resource constructor builds grcEffect::InstanceData at shader+0x14. Its effect is at instance+4.
+    void RecordMaterial(uintptr_t shader)
     {
-        auto ret = shLoadShader.unsafe_fastcall<uintptr_t>(shader, edx, resource);
         if (auto effect = *reinterpret_cast<uintptr_t*>(shader + 0x18))
         {
             std::lock_guard lock(Lock);
             if (Used.insert(effect).second)
                 UsedEffects.push_back(effect);
         }
+    }
+
+    uintptr_t __fastcall OnShaderFxResourceConstructed(uintptr_t shader, void* edx, void* resource)
+    {
+        auto ret = grmShaderFx__grmShaderFx_Hook.unsafe_fastcall<uintptr_t>(shader, edx, resource);
+        RecordMaterial(shader);
         return ret;
     }
 
@@ -143,24 +194,40 @@ namespace ShaderWarmUp
                 for (uint32_t p = 0; p < passCount; p++)
                 {
                     auto pass = reinterpret_cast<uint32_t*>(passes + p * 32);
-                    auto vs = Shader<IDirect3DVertexShader9>(effect + 16, pass[0]);
-                    auto ps = Shader<IDirect3DPixelShader9>(effect + 24, pass[3]);
-                    if (!vs || !ps || !Known.emplace(vs, ps).second)
+                    Pair pair{ Shader<IDirect3DVertexShader9>(effect + 16, pass[0]), Shader<IDirect3DPixelShader9>(effect + 24, pass[3]) };
+                    if (!pair.pVertexShader || !pair.pPixelShader)
                         continue;
-                    vs->AddRef();
-                    ps->AddRef();
-                    pairs.push_back({ vs, ps });
+                    if (startup == Startup::Complete)
+                    {
+                        if (!LoadingPairs.emplace(pair.pVertexShader, pair.pPixelShader).second)
+                            continue;
+                    }
+                    else
+                    {
+                        // rage::grcEffect::Technique::Pass::Bind translates the authored states through this PC table.
+                        auto states = reinterpret_cast<uint32_t*>(pass[6]);
+                        auto count = *reinterpret_cast<uint16_t*>(reinterpret_cast<uintptr_t>(pass) + 28);
+                        for (uint32_t s = 0; s < count; s++)
+                            if (states[s * 2] < nRenderStates && TranslateRenderState[states[s * 2]] != -1)
+                                pair.States.emplace_back(static_cast<D3DRENDERSTATETYPE>(TranslateRenderState[states[s * 2]]), states[s * 2 + 1]);
+                        if (!KnownVariants.emplace(pair.pVertexShader, pair.pPixelShader, pair.States).second)
+                            continue;
+                        auto name = *reinterpret_cast<const char**>(effect + 32);
+                        auto technique = *reinterpret_cast<const char**>(techniques + t * 16 + 4);
+                        pair.Name = std::string(name ? name : "?") + ":" + (technique ? technique : "?") + ":" + std::to_string(p);
+                    }
+                    pair.pVertexShader->AddRef();
+                    pair.pPixelShader->AddRef();
+                    pairs.push_back(std::move(pair));
                 }
             }
         }
         for (auto effect : used)
-        {
             if (auto it = Pairs.find(effect); it != Pairs.end())
             {
-                First.insert(First.end(), it->second.begin(), it->second.end());
+                First.insert(First.end(), std::make_move_iterator(it->second.begin()), std::make_move_iterator(it->second.end()));
                 Pairs.erase(it);
             }
-        }
     }
 
     bool Next(Pair& pair)
@@ -174,9 +241,461 @@ namespace ShaderWarmUp
             First.swap(Pairs.begin()->second);
             Pairs.erase(Pairs.begin());
         }
-        pair = First.back();
+        pair = std::move(First.back());
         First.pop_back();
         return true;
+    }
+
+    bool NextLoadingPair(Pair& pair)
+    {
+        while (Next(pair))
+        {
+            // An interrupted preload can leave named variants on the shared queue.
+            if (pair.Name.empty() || (!pair.Name.starts_with("FusionFix.") &&
+                LoadingPairs.emplace(pair.pVertexShader, pair.pPixelShader).second))
+                return true;
+            pair.pVertexShader->Release();
+            pair.pPixelShader->Release();
+        }
+        return false;
+    }
+
+    // D3DSBT_ALL covers shader, texture and stream bindings. Targets and shader constants are saved explicitly.
+    struct SavedState
+    {
+        IDirect3DDevice9* Device;
+        IDirect3DStateBlock9* Block{};
+        IDirect3DSurface9* Targets[4]{};
+        IDirect3DSurface9* Depth{};
+        D3DVIEWPORT9 Viewport{};
+        std::array<float, 256 * 4> vertexConstants{};
+        std::array<float, 224 * 4> pixelConstants{};
+        explicit SavedState(IDirect3DDevice9* device) : Device(device)
+        {
+            Device->CreateStateBlock(D3DSBT_ALL, &Block);
+            if (!Block)
+                return;
+            // The front end reuses constants set before loading. Restore both SM3 constant banks after applying the state block.
+            if (FAILED(Device->GetVertexShaderConstantF(0, vertexConstants.data(), 256)) ||
+                FAILED(Device->GetPixelShaderConstantF(0, pixelConstants.data(), 224)) ||
+                FAILED(Device->GetViewport(&Viewport)) || FAILED(Device->GetRenderTarget(0, &Targets[0])))
+            {
+                Block->Release();
+                Block = nullptr;
+                return;
+            }
+            for (DWORD i = 1; i < 4; i++)
+                Device->GetRenderTarget(i, &Targets[i]);
+            Device->GetDepthStencilSurface(&Depth);
+        }
+        ~SavedState()
+        {
+            if (!Block)
+                return;
+            Device->SetDepthStencilSurface(nullptr);
+            for (DWORD i = 1; i < 4; i++)
+                Device->SetRenderTarget(i, nullptr);
+            for (DWORD i = 0; i < 4; i++)
+            {
+                Device->SetRenderTarget(i, Targets[i]);
+                if (Targets[i]) Targets[i]->Release();
+            }
+            Device->SetDepthStencilSurface(Depth);
+            Block->Apply();
+            Device->SetVertexShaderConstantF(0, vertexConstants.data(), 256);
+            Device->SetPixelShaderConstantF(0, pixelConstants.data(), 224);
+            Device->SetViewport(&Viewport);
+            if (Depth) Depth->Release();
+            Block->Release();
+        }
+    };
+
+    // Scratch geometry, textures and targets for material draws during preload.
+    struct IntroDraws
+    {
+        template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
+        std::map<D3DFORMAT, ComPtr<IDirect3DTexture9>> Textures;
+        std::map<std::pair<DWORD, D3DFORMAT>, ComPtr<IDirect3DSurface9>> Targets;
+        std::map<const D3DVERTEXELEMENT9*, ComPtr<IDirect3DVertexDeclaration9>> Declarations;
+        std::map<UINT, ComPtr<IDirect3DVertexBuffer9>> Streams;
+        ComPtr<IDirect3DIndexBuffer9> Indices;
+        ComPtr<IDirect3DSurface9> TextureDepth;
+        ComPtr<IDirect3DSurface9> ShadowDepth24;
+        ComPtr<IDirect3DSurface9> ReflectionColor;
+        ComPtr<IDirect3DSurface9> ReflectionDepth;
+
+        HRESULT BindStream(IDirect3DDevice9* device, UINT slot, UINT stride)
+        {
+            auto& buffer = Streams[stride];
+            if (!buffer)
+            {
+                auto result = device->CreateVertexBuffer(3 * stride, D3DUSAGE_WRITEONLY, 0, D3DPOOL_DEFAULT, buffer.GetAddressOf(), nullptr);
+                if (FAILED(result)) return result;
+                void* bytes = nullptr;
+                if (FAILED(result = buffer->Lock(0, 0, &bytes, 0))) { buffer.Reset(); return result; }
+                std::memset(bytes, 0, 3 * stride);
+                for (UINT i = 0; i < 3; i++)
+                {
+                    float position[] = { i == 1 ? 1.f : -1.f, i == 2 ? 1.f : -1.f, 0.5f };
+                    std::memcpy(static_cast<BYTE*>(bytes) + i * stride, position, sizeof(position));
+                }
+                if (FAILED(result = buffer->Unlock())) { buffer.Reset(); return result; }
+            }
+            auto result = device->SetStreamSourceFreq(slot, 1);
+            return FAILED(result) ? result : device->SetStreamSource(slot, buffer.Get(), 0, stride);
+        }
+
+        HRESULT BindTargets(IDirect3DDevice9* device, const IntroProfiles::TargetLayout& layout,
+            IDirect3DSurface9** colors, IDirect3DSurface9* hdr, IDirect3DSurface9* depth)
+        {
+            device->SetDepthStencilSurface(nullptr);
+            for (DWORD i = 1; i < 4; i++) device->SetRenderTarget(i, nullptr);
+            if (layout.ReflectionMSAA)
+            {
+                const auto samples = reflectionSamples.load();
+                HRESULT result = S_OK;
+                if (!ReflectionColor)
+                    result = device->CreateRenderTarget(4, 4, layout.Color[0], samples, 0, FALSE, ReflectionColor.GetAddressOf(), nullptr);
+                if (SUCCEEDED(result) && !ReflectionDepth)
+                    result = device->CreateDepthStencilSurface(4, 4, layout.Depth, samples, 0, TRUE, ReflectionDepth.GetAddressOf(), nullptr);
+                if (SUCCEEDED(result)) result = device->SetRenderTarget(0, ReflectionColor.Get());
+                if (SUCCEEDED(result)) result = device->SetDepthStencilSurface(ReflectionDepth.Get());
+                // Some devices reject the requested format and sample count for scratch targets.
+                if (result == D3DERR_NOTAVAILABLE || result == D3DERR_INVALIDCALL) return S_FALSE;
+                return result;
+            }
+            for (DWORD i = 0; i < 4 && layout.Color[i]; i++)
+            {
+                auto format = layout.Color[i];
+                IDirect3DSurface9* target = colors[i];
+                HRESULT result;
+                if (format == D3DFMT_A16B16G16R16F && (i == 0 || layout.Color[0] != format)) target = hdr;
+                else if (format != D3DFMT_A8R8G8B8)
+                {
+                    auto& surface = Targets[{ i, format }];
+                    if (!surface && FAILED(result = device->CreateRenderTarget(4, 4, format, D3DMULTISAMPLE_NONE, 0, FALSE, surface.GetAddressOf(), nullptr)))
+                        return result;
+                    target = surface.Get();
+                }
+                if (!target) return D3DERR_NOTAVAILABLE;
+                if (FAILED(result = device->SetRenderTarget(i, target))) return result;
+            }
+            if (layout.Depth == IntroProfiles::SampleableDepth)
+            {
+                if (!TextureDepth)
+                {
+                    ComPtr<IDirect3DTexture9> texture;
+                    auto result = device->CreateTexture(4, 4, 1, D3DUSAGE_DEPTHSTENCIL, layout.Depth, D3DPOOL_DEFAULT, texture.GetAddressOf(), nullptr);
+                    if (FAILED(result)) return result;
+                    if (FAILED(result = texture->GetSurfaceLevel(0, TextureDepth.GetAddressOf()))) return result;
+                }
+                depth = TextureDepth.Get();
+            }
+            if (layout.Depth == D3DFMT_D24X8)
+            {
+                if (!ShadowDepth24)
+                {
+                    auto result = device->CreateDepthStencilSurface(4, 4, layout.Depth, D3DMULTISAMPLE_NONE, 0, TRUE, ShadowDepth24.GetAddressOf(), nullptr);
+                    if (FAILED(result)) return result;
+                }
+                depth = ShadowDepth24.Get();
+            }
+            return device->SetDepthStencilSurface(layout.Depth ? depth : nullptr);
+        }
+
+        HRESULT BindSample(IDirect3DDevice9* device, const IntroProfiles::Sample& sample)
+        {
+            auto& texture = Textures[sample.Format];
+            if (sample.Format && !texture)
+            {
+                DWORD usage = 0;
+                if (sample.Format == IntroProfiles::SampleableDepth || sample.Format == D3DFMT_D24X8)
+                    usage = D3DUSAGE_DEPTHSTENCIL;
+                else if (sample.Format == IntroProfiles::NullColorTarget)
+                    usage = D3DUSAGE_RENDERTARGET;
+                auto result = device->CreateTexture(4, 4, 1, usage, sample.Format, D3DPOOL_DEFAULT, texture.GetAddressOf(), nullptr);
+                // IV uses R16F for the raw cascade target on devices without FOURCC NULL.
+                if (sample.Format == IntroProfiles::NullColorTarget && (result == D3DERR_NOTAVAILABLE || result == D3DERR_INVALIDCALL))
+                    result = device->CreateTexture(4, 4, 1, usage, D3DFMT_R16F, D3DPOOL_DEFAULT, texture.GetAddressOf(), nullptr);
+                if (FAILED(result)) return result;
+            }
+            const auto& filter = sample.Filter;
+            device->SetSamplerState(sample.Stage, D3DSAMP_ADDRESSU, filter.U);
+            device->SetSamplerState(sample.Stage, D3DSAMP_ADDRESSV, filter.V);
+            device->SetSamplerState(sample.Stage, D3DSAMP_ADDRESSW, filter.W);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MAGFILTER, filter.Magnification);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MINFILTER, filter.Minification);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MIPFILTER, filter.Mip);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MAXANISOTROPY, filter.MaxAnisotropy);
+            device->SetSamplerState(sample.Stage, D3DSAMP_BORDERCOLOR, filter.BorderColor);
+            device->SetSamplerState(sample.Stage, D3DSAMP_MIPMAPLODBIAS, filter.LodBias);
+            device->SetSamplerState(sample.Stage, D3DSAMP_SRGBTEXTURE, FALSE);
+            return device->SetTexture(sample.Stage, texture.Get());
+        }
+
+        HRESULT Draw(IDirect3DDevice9* device, const IntroProfiles::Profile& profile, IDirect3DSurface9** colors,
+            IDirect3DSurface9* hdr, IDirect3DSurface9* depth, bool withCascadeAtlas = false)
+        {
+            SavedState saved(device);
+            if (!saved.Block) return E_FAIL;
+            auto result = BindTargets(device, profile.Targets, colors, hdr, depth);
+            if (profile.Targets.Color[0] == IntroProfiles::NullColorTarget && (result == D3DERR_NOTAVAILABLE || result == D3DERR_INVALIDCALL))
+                return S_FALSE;
+            if (result != S_OK) return result;
+            RECT scissor{ 0, 0, 4, 4 };
+            device->SetScissorRect(&scissor);
+            for (auto [state, value] : IntroProfiles::BaseStates) device->SetRenderState(state, value);
+            for (auto [state, value] : profile.States) device->SetRenderState(state, value);
+            for (const auto& sample : profile.Samples)
+            {
+                if (withCascadeAtlas && sample.Stage == IntroProfiles::RawCascadeTarget.Stage)
+                    continue;
+                if (withCascadeAtlas && sample.Stage == IntroProfiles::CascadeDepth.Stage)
+                {
+                    if (FAILED(result = BindSample(device, IntroProfiles::RawCascadeTarget))) return result;
+                    if (FAILED(result = BindSample(device, IntroProfiles::CascadeDepth))) return result;
+                }
+                else if (FAILED(result = BindSample(device, sample))) return result;
+            }
+            auto& declaration = Declarations[profile.Layout];
+            if (!declaration && FAILED(result = device->CreateVertexDeclaration(profile.Layout, declaration.GetAddressOf()))) return result;
+            if (FAILED(result = device->SetVertexDeclaration(declaration.Get()))) return result;
+            if (FAILED(result = BindStream(device, 0, profile.Stride))) return result;
+            if (profile.Layout == IntroProfiles::BlendShape && FAILED(result = BindStream(device, 1, 48))) return result;
+            if (profile.Layout == IntroProfiles::ScreenPositionT)
+            {
+                const float vertices[][6] = { { 0, 0, 0, 1, 0, 0 }, { 4, 0, 0, 1, 1, 0 }, { 0, 4, 0, 1, 0, 1 } };
+                result = device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX1);
+                return FAILED(result) ? result : device->DrawPrimitiveUP(profile.Topology, 1, vertices, sizeof(vertices[0]));
+            }
+            if (!profile.Indexed) return device->DrawPrimitive(profile.Topology, 0, 1);
+            if (!Indices)
+            {
+                result = device->CreateIndexBuffer(3 * sizeof(WORD), D3DUSAGE_WRITEONLY, D3DFMT_INDEX16, D3DPOOL_DEFAULT, Indices.GetAddressOf(), nullptr);
+                if (FAILED(result)) return result;
+                void* bytes = nullptr;
+                if (FAILED(result = Indices->Lock(0, 0, &bytes, 0))) { Indices.Reset(); return result; }
+                constexpr WORD triangle[] = { 0, 1, 2 };
+                std::memcpy(bytes, triangle, sizeof(triangle));
+                if (FAILED(result = Indices->Unlock())) { Indices.Reset(); return result; }
+            }
+            if (FAILED(result = device->SetIndices(Indices.Get()))) return result;
+            return device->DrawIndexedPrimitive(profile.Topology, 0, 0, 3, 0, 1);
+        }
+    };
+
+    // Build the generic draw layout from the vertex shader input semantics.
+    HRESULT DrawPair(IDirect3DDevice9* device, const Pair& pair, IDirect3DSurface9** targets, IDirect3DSurface9* hdr)
+    {
+        UINT size = 0;
+        auto result = pair.pVertexShader->GetFunction(nullptr, &size);
+        if (FAILED(result)) return result;
+        std::vector<DWORD> code((size + 3) / 4);
+        result = pair.pVertexShader->GetFunction(code.data(), &size);
+        if (FAILED(result)) return result;
+        D3DXSEMANTIC semantics[32]{};
+        UINT count = 32;
+        result = D3DXGetShaderInputSemantics(code.data(), semantics, &count);
+        if (FAILED(result) || !count || count > 16) return D3DERR_INVALIDCALL;
+        std::vector<D3DVERTEXELEMENT9> elements;
+        for (UINT i = 0; i < count; i++)
+            elements.push_back({ 0, static_cast<WORD>(i * 16), D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT,
+                static_cast<BYTE>(semantics[i].Usage), static_cast<BYTE>(semantics[i].UsageIndex) });
+        elements.push_back(D3DDECL_END());
+        IDirect3DVertexDeclaration9* declaration = nullptr;
+        result = device->CreateVertexDeclaration(elements.data(), &declaration);
+        if (FAILED(result)) return result;
+        result = device->SetVertexDeclaration(declaration);
+        declaration->Release();
+        if (FAILED(result)) return result;
+
+        std::array<float, 3 * 16 * 4> vertices{};
+        for (UINT v = 0; v < 3; v++)
+            for (UINT i = 0; i < count; i++)
+            {
+                auto data = &vertices[(v * count + i) * 4];
+                data[3] = 1.0f;
+                if (semantics[i].Usage == D3DDECLUSAGE_POSITION)
+                {
+                    data[0] = v == 1 ? 0.5f : -0.5f;
+                    data[1] = v == 2 ? 0.5f : -0.5f;
+                    data[2] = 0.5f;
+                }
+            }
+        size = 0;
+        result = pair.pPixelShader->GetFunction(nullptr, &size);
+        if (FAILED(result)) return result;
+        code.resize((size + 3) / 4);
+        result = pair.pPixelShader->GetFunction(code.data(), &size);
+        if (FAILED(result)) return result;
+        D3DXSEMANTIC outputs[16]{};
+        UINT outputCount = 16, targetCount = 1;
+        result = D3DXGetShaderOutputSemantics(code.data(), outputs, &outputCount);
+        if (FAILED(result) || outputCount > 16) return D3DERR_INVALIDCALL;
+        for (UINT i = 0; i < outputCount; i++)
+            if (outputs[i].Usage == D3DDECLUSAGE_COLOR)
+                targetCount = std::max(targetCount, outputs[i].UsageIndex + 1);
+        if (targetCount > 4) return D3DERR_INVALIDCALL;
+        for (DWORD i = 1; i < 4; i++)
+            if (FAILED(result = device->SetRenderTarget(i, i < targetCount ? targets[i] : nullptr))) return result;
+        if (FAILED(result = device->SetRenderTarget(0, targets[0]))) return result;
+        D3DVIEWPORT9 viewport{ 0, 0, 4, 4, 0.0f, 1.0f };
+        device->SetViewport(&viewport);
+        if (FAILED(result = device->SetVertexShader(pair.pVertexShader))) return result;
+        if (FAILED(result = device->SetPixelShader(pair.pPixelShader))) return result;
+        for (uint32_t s = 0; s < nRenderStates; s++)
+            if (TranslateRenderState[s] != -1)
+                if (FAILED(result = device->SetRenderState(static_cast<D3DRENDERSTATETYPE>(TranslateRenderState[s]), grcEffect__sm_DefaultRenderStates[s]))) return result;
+        device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        device->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+        for (auto [state, value] : pair.States)
+            if (FAILED(result = device->SetRenderState(state, value))) return result;
+        bool prepared = SUCCEEDED(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, vertices.data(), count * 16));
+        // Single-target effects also run against the HDR scene format. MRT effects use the G-buffer profile.
+        if (targetCount == 1 && hdr && SUCCEEDED(device->SetRenderTarget(0, hdr)))
+        {
+            device->SetViewport(&viewport);
+            if (SUCCEEDED(device->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, vertices.data(), count * 16)))
+                prepared = true;
+        }
+        return prepared ? S_OK : S_FALSE;
+    }
+
+    HRESULT DrawStartupBatch(IDirect3DDevice9* device, std::chrono::steady_clock::time_point deadline)
+    {
+        SavedState saved(device);
+        if (!saved.Block) return E_FAIL;
+        IDirect3DSurface9* targets[4]{};
+        IDirect3DSurface9* depth = nullptr;
+        IDirect3DSurface9* hdr = nullptr;
+        auto result = device->CreateDepthStencilSurface(4, 4, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, TRUE, &depth, nullptr);
+        for (auto& target : targets)
+            if (SUCCEEDED(result))
+                result = device->CreateRenderTarget(4, 4, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &target, nullptr);
+        device->CreateRenderTarget(4, 4, D3DFMT_A16B16G16R16F, D3DMULTISAMPLE_NONE, 0, FALSE, &hdr, nullptr);
+        if (SUCCEEDED(result))
+        {
+            device->SetDepthStencilSurface(nullptr);
+            for (DWORD i = 1; i < 4; i++) device->SetRenderTarget(i, nullptr);
+            for (DWORD i = 0; i < 4; i++)
+                if (FAILED(result = device->SetRenderTarget(i, targets[i]))) break;
+            if (SUCCEEDED(result)) result = device->SetDepthStencilSurface(depth);
+        }
+        if (SUCCEEDED(result))
+        {
+            D3DVIEWPORT9 viewport{ 0, 0, 4, 4, 0.0f, 1.0f };
+            device->SetViewport(&viewport);
+            device->SetStreamSourceFreq(0, 1);
+            device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+            device->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+            device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+            device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+            device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+            device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+            device->SetRenderState(D3DRS_ZENABLE, TRUE);
+            device->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
+            device->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
+            std::array<float, 256 * 4> constants{};
+            for (UINT i = 0; i < 256; i++) constants[i * 4 + i % 4] = 1.0f;
+            device->SetVertexShaderConstantF(0, constants.data(), 256);
+            device->SetPixelShaderConstantF(0, constants.data(), 224);
+            Pair pair;
+            IntroDraws introDraws;
+            for (uint32_t i = 0; i < nFramePairs && Next(pair); i++)
+            {
+                auto pass = std::string_view(pair.Name);
+                pass.remove_prefix(pass.find_last_of('/') + 1);
+                // Queue the optional screen passes once, using the composite pass's vertex shader.
+                if (pass == "rage_postfx.fxc:GTACompositePostFx:27")
+                {
+                    if (auto prepare = preparePostFxDraws.exchange(nullptr)) prepare(device, pair.pVertexShader);
+                    if (auto prepare = prepareReflectionDraw.exchange(nullptr)) prepare(device);
+                }
+                bool prepared = false;
+                HRESULT draw;
+                if (!std::binary_search(std::begin(IntroProfiles::GenericPasses), std::end(IntroProfiles::GenericPasses), pass))
+                {
+                    draw = device->SetVertexShader(pair.pVertexShader);
+                    if (SUCCEEDED(draw)) draw = device->SetPixelShader(pair.pPixelShader);
+                }
+                else
+                {
+                    draw = DrawPair(device, pair, targets, hdr);
+                    prepared = draw == S_OK;
+                }
+                if (SUCCEEDED(draw))
+                {
+                    for (const auto& profile : IntroProfiles::Draws)
+                    {
+                        if (profile.Pass != pass) continue;
+                        if (profile.Targets.ReflectionMSAA && reflectionSamples.load() == D3DMULTISAMPLE_NONE) continue;
+                        if (introDraws.Draw(device, profile, targets, hdr, depth, false) == S_OK)
+                            prepared = true;
+                        if (profile.AlsoDrawCascadeAtlas && introDraws.Draw(device, profile, targets, hdr, depth, true) == S_OK)
+                            prepared = true;
+                    }
+                }
+                if (prepared && !pass.starts_with("FusionFix."))
+                    LoadingPairs.emplace(pair.pVertexShader, pair.pPixelShader);
+                pair.pVertexShader->Release();
+                pair.pPixelShader->Release();
+                if (FAILED(draw) && draw != D3DERR_INVALIDCALL)
+                {
+                    result = draw;
+                    break;
+                }
+                if (std::chrono::steady_clock::now() >= deadline)
+                    break;
+            }
+        }
+        device->SetDepthStencilSurface(nullptr);
+        for (DWORD i = 1; i < 4; i++) device->SetRenderTarget(i, nullptr);
+        for (auto target : targets) if (target) target->Release();
+        if (depth) depth->Release();
+        if (hdr) hdr->Release();
+        return result;
+    }
+
+    void Finish()
+    {
+        KnownVariants.clear();
+        if (completion) { completion->Release(); completion = nullptr; }
+        startup = Startup::Complete;
+    }
+
+    bool PreparationCaptionDue()
+    {
+        // LoadingRenderFunction shows the default loading text after two seconds.
+        const auto start = started.load();
+        return startup == Startup::Preparing && start && GetTickCount64() - start > 2000;
+    }
+
+    void DrawPreparationScreen(SafetyHookContext& regs)
+    {
+        if (PreparationCaptionDue() && *loadingCaptionIndex < *CHud__iNumComponents && *subtitleIndex < *CHud__iNumComponents &&
+            CHud__Component[*loadingCaptionIndex] && CHud__Component[*subtitleIndex])
+        {
+            // Both callbacks own BeginRender/EndRender. Enter the native loading renderer before either begins.
+            regs.ecx = renderThreadInterface;
+            regs.eip = CRenderThreadInterface__LoadingRenderFunction;
+        }
+    }
+
+    bool bCE = true;
+
+    void SetPreparationCaption(SafetyHookContext& regs)
+    {
+        if (!PreparationCaptionDue()) return;
+        // Resume inside LoadingRenderFunction before CHudComponent::SetValue. CE takes the text in EAX.
+        const auto text = reinterpret_cast<uintptr_t>(L"Precompiling Shaders...");
+        if (!bCE)
+        {
+            // Older versions push ECX as the text, then look up the HUD component with EDX.
+            regs.ecx = text;
+            regs.edx = *loadingCaptionIndex;
+        }
+        else regs.eax = text;
+        regs.eip = loadingCaptionAssignResume;
     }
 
     // A loading screen's time is the whole of its frames in which pairs were drawn: the compiling shows in the frame,
@@ -191,8 +710,8 @@ namespace ShaderWarmUp
 
     // The end of the batch drawn last, while the driver works on it
     IDirect3DQuery9* pBatchDone = nullptr;
-    bool bBatchPending = false;
-    int64_t nBatchStart = 0;
+    uint32_t nPendingPairs = 0;
+    int64_t nBatchStart = 0;        // Valid only on the loading screen that issued the query
     uint32_t nBatchPairs = nFirstBatchPairs;
 
     void Release()
@@ -200,25 +719,35 @@ namespace ShaderWarmUp
         if (pBatchDone)
             pBatchDone->Release();
         pBatchDone = nullptr;
-        bBatchPending = false;
+        nPendingPairs = 0;
+        nBatchStart = 0;
     }
 
     // The driver has finished the last batch: then the time it took sets the size of the next one, for about a frame's
     // time of the loading screen (no more than twice as many as before)
     bool BatchDone(int64_t now, int64_t frequency)
     {
-        if (!bBatchPending)
+        if (!nPendingPairs)
             return true;
-        if (pBatchDone->GetData(nullptr, 0, 0) == S_FALSE)
+        auto result = pBatchDone->GetData(nullptr, 0, 0);
+        if (result == S_FALSE)
             return false;
-        bBatchPending = false;
-        auto ms = std::max((now - nBatchStart) * 1000.0 / frequency, 1.0);
-        nBatchPairs = std::clamp(static_cast<uint32_t>(nBatchPairs * std::min(fLoadingFrameMs / ms, 2.0)), 1u, nMaxBatchPairs);
+        if (result == S_OK && nBatchStart)
+        {
+            auto ms = std::max((now - nBatchStart) * 1000.0 / frequency, 1.0);
+            auto next = static_cast<uint32_t>(nPendingPairs * std::min(fLoadingFrameMs / ms, 2.0));
+            if (ms < fLoadingFrameMs)
+                next = std::max(next, nPendingPairs + 1); // A small batch can round back down to its current size.
+            nBatchPairs = std::clamp(next, 1u, nMaxBatchPairs);
+        }
+        nPendingPairs = 0;
         return true;
     }
 
     void Draw()
     {
+        auto device = RageDirect3DDevice9::m_pRealDevice ? *RageDirect3DDevice9::m_pRealDevice : nullptr;
+        if (!device) return;
         LARGE_INTEGER now{}, frequency{};
         QueryPerformanceCounter(&now);
         QueryPerformanceFrequency(&frequency);
@@ -229,27 +758,64 @@ namespace ShaderWarmUp
             nPairsLeft = nLoadingScreenPairs;
             nLoadedBefore = LoadingScreenWork::nResourcesLoaded;
         }
-        else if (loading && (bDrewLastFrame || bBatchPending))
+        else if (loading && (bDrewLastFrame || (nPendingPairs && nBatchStart)))
             nTicksLeft -= now.QuadPart - nLastFrame;
-        else if (!loading && bLoading && LoadingScreenWork::nResourcesLoaded - nLoadedBefore >= LoadingScreenWork::nGameResources)
-            bFirstGame = false;
+        else if (!loading && bLoading)
+        {
+            nBatchStart = 0; // Keep an outstanding query, but stop timing it against this screen.
+            if (LoadingScreenWork::nResourcesLoaded - nLoadedBefore >= LoadingScreenWork::nGameResources)
+                bFirstGame = false;
+        }
         bLoading = loading;
         nLastFrame = now.QuadPart;
         bDrewLastFrame = false;
-
         Collect();
-        if (!loading || LoadingScreenWork::nResourcesLoaded - nLoadedBefore < LoadingScreenWork::nGameResources)
+        if (startup == Startup::Waiting) return;
+
+        if (startup == Startup::Preparing)
+        {
+            if (!started)
+            {
+                started = GetTickCount64();
+                if (auto prepare = prepareAmbientOcclusion.load()) prepare();
+            }
+            if (GetTickCount64() - started > 120000) { Finish(); return; } // Two minutes at most, the menu comes then
+            if (completion)
+            {
+                auto result = completion->GetData(nullptr, 0, D3DGETDATA_FLUSH);
+                if (result == S_FALSE) return;
+                if (FAILED(result)) { Finish(); return; }
+                // Check effects published while the previous batch was in flight.
+                completion->Release(); completion = nullptr;
+                if (First.empty() && Pairs.empty())
+                {
+                    std::lock_guard lock(Lock);
+                    if (Effects.empty()) { Finish(); return; }
+                }
+            }
+            // Yield to the loading loop between passes when a cold driver takes longer to compile them.
+            auto result = DrawStartupBatch(device, std::chrono::steady_clock::now() + std::chrono::milliseconds(4));
+            if (FAILED(result)) { Finish(); return; }
+            while (!Pairs.empty() && Pairs.begin()->second.empty()) Pairs.erase(Pairs.begin());
+            if (First.empty() && Pairs.empty())
+            {
+                result = device->CreateQuery(D3DQUERYTYPE_EVENT, &completion);
+                if (SUCCEEDED(result)) result = completion->Issue(D3DISSUE_END);
+                if (FAILED(result)) Finish();
+            }
+            return;
+        }
+
+        if (!BatchDone(now.QuadPart, frequency.QuadPart) || !loading ||
+            LoadingScreenWork::nResourcesLoaded - nLoadedBefore < LoadingScreenWork::nGameResources)
             return;
         if (!bFirstGame && (nTicksLeft <= 0 || !nPairsLeft))
             return;
-        if (!BatchDone(now.QuadPart, frequency.QuadPart))
-            return;
 
         Pair pair{};
-        if (!Next(pair))
+        if (!NextLoadingPair(pair))
             return;
 
-        auto device = rage::grcDevice::GetD3DDevice();
         if (!pBatchDone)
             device->CreateQuery(D3DQUERYTYPE_EVENT, &pBatchDone);
         IDirect3DVertexShader9* vertexShader = nullptr;
@@ -264,7 +830,8 @@ namespace ShaderWarmUp
 
         static const float triangle[9] = {};
         device->SetFVF(D3DFVF_XYZ);
-        for (uint32_t i = 0;;)
+        uint32_t nDrawn = 0;
+        for (;;)
         {
             device->SetVertexShader(pair.pVertexShader);
             device->SetPixelShader(pair.pPixelShader);
@@ -273,19 +840,19 @@ namespace ShaderWarmUp
             pair.pPixelShader->Release();
             if (nPairsLeft)
                 nPairsLeft--;
-            if (++i >= (bFirstGame ? nBatchPairs : nFramePairs) || (!bFirstGame && !nPairsLeft))
+            if (++nDrawn >= (bFirstGame ? nBatchPairs : nFramePairs) || (!bFirstGame && !nPairsLeft))
                 break;
             LARGE_INTEGER drawn{};
             QueryPerformanceCounter(&drawn);
             if (drawn.QuadPart - now.QuadPart >= static_cast<int64_t>(fLoadingFrameMs * frequency.QuadPart / 1000.0))
                 break;
-            if (!Next(pair))
+            if (!NextLoadingPair(pair))
                 break;
         }
         bDrewLastFrame = true;
         if (pBatchDone && SUCCEEDED(pBatchDone->Issue(D3DISSUE_END)))
         {
-            bBatchPending = true;
+            nPendingPairs = nDrawn;
             nBatchStart = now.QuadPart;
         }
 
@@ -301,6 +868,115 @@ namespace ShaderWarmUp
             vertexShader->Release();
         if (pixelShader)
             pixelShader->Release();
+    }
+
+    void Install()
+    {
+        // CE: the start of grcEffect::Init and of grmShaderFx::grmShaderFx(rage::datResource&)
+        auto pattern = hook::pattern("81 EC 04 01 00 00 53 55 56 57 8B F9 E8 ? ? ? ? 8B 9C 24 18 01 00 00 85 DB 0F 84");
+        bCE = !pattern.empty();
+        if (bCE)
+        {
+            grcEffect__Init_Hook = safetyhook::create_inline(pattern.get_first(), OnEffectInit);
+            pattern = hook::pattern("81 EC 04 04 00 00 53 56 57 8B F1 E8 ? ? ? ? 8B 9C 24 14 04 00 00 53 8D 4E 14 C7 06");
+            grmShaderFx__grmShaderFx_Hook = safetyhook::create_inline(pattern.get_first(), OnShaderFxResourceConstructed);
+        }
+        else
+        {
+            // EDI holds the effect before the successful grcEffect::Init epilogue pops it.
+            pattern = hook::pattern("56 E8 ? ? ? ? 8B CE E8 ? ? ? ? 5F 5E 5D B0 01 5B 81 C4 0C 01 00 00 C2 08 00");
+            static auto effectInitReturnHook = safetyhook::create_mid(pattern.get_first(13), [](SafetyHookContext& regs)
+            {
+                RecordEffect(regs.edi);
+            });
+
+            // grmShaderFx::grmShaderFx(rage::datResource&) returns the constructed shader with mov eax, edi.
+            pattern = hook::pattern("57 E8 ? ? ? ? 57 E8 ? ? ? ? 8B C7 81 C4 00 04 00 00 C2 04 00");
+            static auto shaderFxCtorReturnHook = safetyhook::create_mid(pattern.get_first(12), [](SafetyHookContext& regs)
+            {
+                RecordMaterial(regs.edi);
+            });
+        }
+
+        FusionFix::onEndScene() += Draw;
+        FusionFix::onBeforeReset() += []()
+        {
+            if (completion) { completion->Release(); completion = nullptr; }
+            Release();
+            bDrewLastFrame = false; // The time spent resetting is outside the loading screen's draw budget.
+        };
+
+        if (!FusionFixSettings("PREF_SHADERPRECOMPILE") || !GetD3DX9_43DLL())
+        {
+            startup = Startup::Complete;
+            return;
+        }
+
+        // Pass::Bind translates grceRenderState to D3DRS. grcEffect::SetDefaultRenderState stores the indexed default.
+        pattern = hook::pattern(bCE
+            ? "53 55 8B E9 56 0F B7 5D 1C 33 F6 57 85 DB 7E ? 8B 45 18 8D 14 F0 8B 02 8B 3C 85"
+            : "53 55 56 57 8B F8 0F B7 6F 1C 33 DB 85 ED 7E ? 8B 47 18 8B 0C D8 8B 0C 8D");
+        TranslateRenderState = *pattern.get_first<const int32_t*>(bCE ? 27 : 25);
+        pattern = hook::pattern(bCE
+            ? "8B 44 24 04 8B 54 24 08 56 8B 34 85 ? ? ? ? 89 14 85 ? ? ? ? 83 FE FF 74 ? A1"
+            : "8B 44 24 04 8B 0C 85 ? ? ? ? 83 F9 FF 8B 54 24 08 89 14 85 ? ? ? ? 74");
+        grcEffect__sm_DefaultRenderStates = *pattern.get_first<const DWORD*>(bCE ? 19 : 21);
+
+        // CRenderThreadInterface::SetLoadingRenderFunction binds LoadingRenderFunction.
+        pattern = hook::pattern("6A 04 8D 44 24 08 50 6A 00 68 ? ? ? ? 8D 4C 24 2C C7 44 24 14 ? ? ? ? E8 ? ? ? ? 8D ? 24 1C ? 8D ? E0 0F 00 00");
+        renderThreadInterface = *pattern.get_first<uintptr_t>(10);
+        CRenderThreadInterface__LoadingRenderFunction = *pattern.get_first<uintptr_t>(22);
+
+        // Other loading callbacks contain the same HUD instructions: only LoadingRenderFunction is searched.
+        auto loadingRenderPattern = [](std::string_view bytes)
+        {
+            return hook::make_range_pattern(CRenderThreadInterface__LoadingRenderFunction, CRenderThreadInterface__LoadingRenderFunction + 0x400, bytes);
+        };
+        auto saveCaption = loadingRenderPattern(bCE
+            ? "A1 ? ? ? ? 6A FF 8B 04 85 ? ? ? ? 83 C0 6C 50 8D 84 24 ? ? ? ? 50 89 5C 24 ? E8"
+            : "8B 15 ? ? ? ? 8B 04 95 ? ? ? ? 6A FF 83 C0 6C 50 8D 8C 24");
+        loadingCaptionIndex = *saveCaption.get_first<const unsigned*>(bCE ? 1 : 2);
+        CHud__Component = *saveCaption.get_first<void**>(bCE ? 10 : 9);
+
+        // LoadingRenderFunction deactivates the subtitle with CHudComponent::SetActive.
+        auto deactivateSubtitle = loadingRenderPattern(bCE
+            ? "8B 0D ? ? ? ? 55 8B 0C 8D ? ? ? ? 6A 01 6A 00 E8"
+            : "8B 15 ? ? ? ? 8B 0C 95 ? ? ? ? 53 55 6A 01 6A 00 E8");
+        subtitleIndex = *deactivateSubtitle.get_first<const unsigned*>(2);
+
+        auto assignCaption = loadingRenderPattern(bCE
+            ? "83 C4 08 8D 84 24 ? ? ? ? 8B 0D ? ? ? ? 50 8B 0C 8D ? ? ? ? E8 ? ? ? ? 8B 0D"
+            : "51 8B 0C 95 ? ? ? ? E8 ? ? ? ? A1 ? ? ? ? 8B 0C 85 ? ? ? ? 6A 01 6A 01");
+        loadingCaptionAssignResume = reinterpret_cast<uintptr_t>(assignCaption.get_first(bCE ? 10 : 0));
+
+        auto selectCaption = loadingRenderPattern(bCE
+            ? "84 DB 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77"
+            : "BE 02 00 00 00 75 ? F3 0F 10 05 ? ? ? ? 0F 2F 05 ? ? ? ? 77");
+        static auto loadingCaptionSelectHook = safetyhook::create_mid(selectCaption.get_first(bCE ? 0 : 5), SetPreparationCaption);
+
+        // CHud::CreateComponent reads iNumComponents before assigning a HUD slot.
+        pattern = hook::pattern(bCE
+            ? "A1 ? ? ? ? 8B 0C 85 ? ? ? ? 85 C9 75 ? 68 1C 05 00 00"
+            : "A1 ? ? ? ? 8B 04 85 ? ? ? ? 85 C0 75 ? 68 1C 05 00 00");
+        CHud__iNumComponents = *pattern.get_first<const unsigned*>(1);
+
+        // The body of CLoadingScreens::Render, reached by the RenderLoadingScreens trampoline
+        pattern = hook::pattern(bCE
+            ? "55 8B EC 83 E4 F8 83 EC 20 80 3D ? ? ? ? 00 53 55 56 57 0F 84"
+            : "55 8B EC 83 E4 F8 83 EC 20 53 55 56 33 ED 80 3D ? ? ? ? 00 57 0F 84");
+        static auto CLoadingScreens__Render_Hook = safetyhook::create_mid(pattern.get_first(), DrawPreparationScreen);
+
+        // CApp::UpdateLoop has just tested bDisplayingIntroScreens. Clearing ZF keeps the loading loop running until the
+        // render thread has drawn the shared effects.
+        pattern = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ?");
+        static auto CApp__UpdateLoop_Hook = safetyhook::create_mid(pattern.get_first(16), [](SafetyHookContext& regs)
+        {
+            constexpr uint32_t ZF = 0x40;
+            if ((regs.eflags & ZF) && startup == Startup::Waiting)
+                startup = Startup::Preparing;
+            if (startup == Startup::Preparing)
+                regs.eflags &= ~ZF;
+        });
     }
 }
 
@@ -394,23 +1070,7 @@ public:
     {
         FusionFix::onInitEvent() += []()
         {
-            auto pattern = hook::pattern("81 EC 04 01 00 00 53 55 56 57 8B F9 E8 ? ? ? ? 8B 9C 24 18 01 00 00 85 DB 0F 84");
-            if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-            {
-                ShaderWarmUp::shInitEffect = safetyhook::create_inline(pattern.get_first(0), ShaderWarmUp::InitEffect);
-                pattern = hook::pattern("81 EC 04 04 00 00 53 56 57 8B F1 E8 ? ? ? ? 8B 9C 24 14 04 00 00 53 8D 4E 14 C7 06");
-                ShaderWarmUp::shLoadShader = safetyhook::create_inline(pattern.get_first(0), ShaderWarmUp::LoadShader);
-
-                FusionFix::onEndScene() += []()
-                {
-                    ShaderWarmUp::Draw();
-                };
-
-                FusionFix::onBeforeReset() += []()
-                {
-                    ShaderWarmUp::Release();
-                };
-            }
+            ShaderWarmUp::Install();
         };
 
         static rage::grcRenderTargetPC* pHDRTexQuarter = nullptr;

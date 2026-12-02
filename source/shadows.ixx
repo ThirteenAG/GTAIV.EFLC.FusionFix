@@ -364,8 +364,7 @@ public:
                     pattern = hook::pattern(bCE ? "FF 35 ? ? ? ? 8B C8 FF 35 ? ? ? ? 6A ? E8 ? ? ? ? EB ? 33 C0 50 E8 ? ? ? ? 68" : "8B 15 ? ? ? ? 8B 0D ? ? ? ? 53 52 51 53 8B C8 E8 ? ? ? ? EB ? 33 C0 8B C8 E8 ? ? ? ? 68 ? ? ? ? E8 ? ? ? ? 8B 97 38 09 00 00");
                     injector::WriteMemory(pattern.get_first(2), pCascadeAtlas, true);
 
-                    // No colour writes in the cascade pass, unless CHSS needs the raw depth (below)
-                    // On legacy builds atlasWidthHook2 relocates this format assignment.
+                    // Set the colour format before the legacy width hook relocates this instruction.
                     pattern = hook::pattern(bCE ? "C7 44 24 ? ? ? ? ? 8B 01 6A ? 68 ? ? ? ? FF 50 ? 8B 0D ? ? ? ? 8D 54 24" : "C7 44 24 ? 04 00 00 00 8B 01 8B 40 38 6A ? 68");
                     injector::WriteMemory<int>(pattern.get_first(4), rage::GRCFMT_NULL, true);
 
