@@ -364,6 +364,11 @@ public:
                     pattern = hook::pattern(bCE ? "FF 35 ? ? ? ? 8B C8 FF 35 ? ? ? ? 6A ? E8 ? ? ? ? EB ? 33 C0 50 E8 ? ? ? ? 68" : "8B 15 ? ? ? ? 8B 0D ? ? ? ? 53 52 51 53 8B C8 E8 ? ? ? ? EB ? 33 C0 8B C8 E8 ? ? ? ? 68 ? ? ? ? E8 ? ? ? ? 8B 97 38 09 00 00");
                     injector::WriteMemory(pattern.get_first(2), pCascadeAtlas, true);
 
+                    // No colour writes in the cascade pass, unless CHSS needs the raw depth (below)
+                    // On legacy builds atlasWidthHook2 relocates this format assignment.
+                    pattern = hook::pattern(bCE ? "C7 44 24 ? ? ? ? ? 8B 01 6A ? 68 ? ? ? ? FF 50 ? 8B 0D ? ? ? ? 8D 54 24" : "C7 44 24 ? 04 00 00 00 8B 01 8B 40 38 6A ? 68");
+                    injector::WriteMemory<int>(pattern.get_first(4), rage::GRCFMT_NULL, true);
+
                     // CASCADE_TARGET_R32, the colour target, is as large as the atlas
                     pattern = hook::pattern(bCE ? "56 A3 ? ? ? ? C6 44 24" : "56 A3 ? ? ? ? 88 5C 24 ? C7 44 24");
                     static auto atlasWidthHook1 = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)
@@ -468,10 +473,6 @@ public:
                                 regs.edi = D3DFMT_D24X8;
                         });
                     }
-
-                    // No colour writes in the cascade pass, unless CHSS needs the raw depth (below)
-                    pattern = hook::pattern(bCE ? "C7 44 24 ? ? ? ? ? 8B 01 6A ? 68 ? ? ? ? FF 50 ? 8B 0D ? ? ? ? 8D 54 24" : "C7 44 24 ? 04 00 00 00 8B 01 8B 40 38 6A ? 68");
-                    injector::WriteMemory<int>(pattern.get_first(4), rage::GRCFMT_NULL, true);
 
                     pattern = hook::pattern(bCE ? "C7 05 ? ? ? ? ? ? ? ? 8B 0D ? ? ? ? 85 C9 74 ? 0F B7 41 ? 66 85 C0 74 ? 48 66 89 41 ? 8A 41 ? 3C ? 74 ? 3C ? 74 ? 32 C0 EB ? B0 ? 66 83 79 ? ? 75 ? 84 C0 74 ? 8B 01 6A ? FF 10 C7 05 ? ? ? ? ? ? ? ? C3 CC CC CC CC CC CC CC C6 05" : "A3 ? ? ? ? 8D 44 24 ? 50 A1 ? ? ? ? 6A 20");
                     static auto& cascadeTargetR32 = **pattern.get_first<rage::grcRenderTargetPC**>(bCE ? 2 : 1);
