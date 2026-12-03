@@ -18,6 +18,7 @@ export uint32_t GetHash(const char* str)
 }
 
 export std::unordered_map<uint32_t, std::wstring> gxtEntries;
+export std::filesystem::path japaneseResourcePath;
 
 void LoadCustomGXT(std::filesystem::path& path)
 {
@@ -42,6 +43,12 @@ char* __fastcall sub_8C5D70(void* _this, void* edx, int a2, char* a3, char a4)
     auto ret = shsub_8C5D70.fastcall<char*>(_this, edx, a2, a3, a4);
 
     gxtEntries.clear();
+
+    if (!japaneseResourcePath.empty())
+    {
+        auto labels = japaneseResourcePath / "labels" / std::filesystem::path(ret).filename();
+        LoadCustomGXT(labels);
+    }
 
     std::vector<std::string> suffixes = { "RR", "CV", "FF" };
 

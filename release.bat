@@ -8,7 +8,7 @@ copy bin\GTAIV.EFLC.FusionFix.asi data\plugins\GTAIV.EFLC.FusionFix.asi || exit 
 rem d3d9.dll is only a pass-through to the system's d3d9.dll (source/d3d9)
 copy bin\d3d9.dll data\d3d9.dll
 
-call buildimg.bat
+call buildimg.bat || exit /b 1
 call buildwtd.bat || exit /b 1
 call buildshaders.bat
 call buildgxt.bat || exit /b 1
@@ -17,11 +17,19 @@ call buildgxt.bat || exit /b 1
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.EFLC.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\TLAD.FusionFix ^
--x!update\GTAIV.EFLC.FusionFix\TLAD.Japanese ^
 -x!update\GTAIV.EFLC.FusionFix\TBOGT.FusionFix ^
+-x!update\GTAIV.EFLC.FusionFix\GTAIV.Japanese ^
+-x!update\GTAIV.EFLC.FusionFix\TLAD.Japanese ^
+-x!update\GTAIV.EFLC.FusionFix\TBOGT.Japanese ^
 -x!update\GTAIV.EFLC.FusionFix\FusionTrees ^
 -x!update\GTAIV.EFLC.FusionFix\FusionLights ^
 -x!update\GTAIV.EFLC.FusionFix\cdimagemake.ims ^
+-x!update\GTAIV.EFLC.FusionFix\TLAD\TLAD.Japanese.img ^
+-x!update\common\text\japanese.gxt ^
+-x!update\TLAD\common\text\japanese.gxt ^
+-x!update\TBoGT\common\text\japanese.gxt ^
+-x!update\TLAD\pc\textures\fonts_j.wtd ^
+-x!update\TBoGT\pc\textures\fonts_j.wtd ^
 -x!FusionFixHub.exe ^
 -xr!*\.gitkeep
 

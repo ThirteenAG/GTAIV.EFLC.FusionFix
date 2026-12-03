@@ -1,9 +1,6 @@
 ﻿[MO_MOUSE]
 Maus-Umschau-Empfindlichkeit
 
-[LANG_J]
-Japanisch
-
 [WinterEvent0]
 Winterevent deaktiviert
 
@@ -66,12 +63,6 @@ Eine Helligkeitseinstellung unten auswählen, um ihr Kalibrierungsbild zu sehen.
 
 [FF_HDRCAL_SDR]
 Die Kalibrierungsbilder der Helligkeitseinstellungen erscheinen hier, wenn die HDR-Ausgabe aktiv ist.
-
-[TLAD_WEB_AOD]
-AOD Dildo
-
-[TLAD_WEB_UR]
-UPTOWN RIDERS DOUBLE ENDER
 
 [DUMMY_l11]
 Dummy label.

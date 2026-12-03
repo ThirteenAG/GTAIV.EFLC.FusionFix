@@ -3177,7 +3177,7 @@ private:
         for (auto& source : menuTextSources)
         {
             auto hash = GetHash(source.key.c_str());
-            if (source.gameText && VanillaHasText(source.key))
+            if (source.gameText && (VanillaHasText(source.key) || (!japaneseResourcePath.empty() && gxtEntries.contains(hash))))
                 CText::menuTexts.erase(hash);
             else
                 CText::menuTexts[hash] = ToGameText(source.text());
@@ -4744,14 +4744,7 @@ class Settings
 
     static bool PrepareJapaneseEpisodeManifest(const std::filesystem::path& episode, EpisodeManifest& manifest)
     {
-        std::error_code ec;
         auto root = GetExeModulePath() / episode;
-        for (auto file : { L"common/text/japanese.gxt", L"common/data/fonts_j.dat", L"pc/textures/fonts_j.wtd" })
-        {
-            if (std::filesystem::file_size(root / file, ec) == 0 || ec)
-                return false;
-        }
-
         std::ifstream content(root / L"content.dat", std::ios::binary);
         std::string data{ std::istreambuf_iterator<char>(content), {} };
         std::istringstream lines(data);
@@ -4794,6 +4787,33 @@ class Settings
         return true;
     }
 
+    static bool RegisterJapaneseFiles(const std::filesystem::path& folder)
+    {
+        if (!UAL::GetOverloadedFilePathW || !UAL::AddVirtualPathForOverloadW)
+            return false;
+
+        constexpr const wchar_t* files[] = {
+            L"common/text/japanese.gxt",
+            L"TLAD/common/text/japanese.gxt", L"TLAD/common/data/fonts_j.dat", L"TLAD/pc/textures/fonts_j.wtd",
+            L"TBoGT/common/text/japanese.gxt", L"TBoGT/common/data/fonts_j.dat", L"TBoGT/pc/textures/fonts_j.wtd",
+            L"TLAD/pc/html/www.angelsofdeathonline.com/supportitems.whm", L"TLAD/pc/html/www.uptownriders.net/merch.whm"
+        };
+        std::error_code ec;
+        for (auto file : files)
+        {
+            if (!std::filesystem::is_regular_file(folder / file, ec))
+                return false;
+        }
+        for (auto file : files)
+        {
+            auto path = GetExeModulePath() / file;
+            // Loose and packaged overlays take precedence. An API virtual file also wins over this lowest-priority redirect.
+            if (!UAL::GetOverloadedFilePathW(path.c_str(), nullptr, 0))
+                UAL::AddVirtualPathForOverloadW(path.c_str(), (folder / file).c_str(), INT_MIN);
+        }
+        return true;
+    }
+
     static bool RegisterJapaneseEpisodeManifest(const std::filesystem::path& episode, const EpisodeManifest& manifest)
     {
         if (manifest.data.empty())
@@ -4833,11 +4853,15 @@ public:
                 if (!PrepareJapaneseEpisodeManifest(episodes[i], manifests[i]))
                     return;
             }
+            auto folder = GetThisModulePath() / L"GTAIV.EFLC.FusionFix/CompleteEdition/Japanese";
+            if (!RegisterJapaneseFiles(folder))
+                return;
             for (size_t i = 0; i < episodes.size(); ++i)
             {
                 if (!RegisterJapaneseEpisodeManifest(episodes[i], manifests[i]))
                     return;
             }
+            japaneseResourcePath = std::move(folder);
             JapaneseEpisodesEnabled = true;
 
             // CExtraContentManager::BeginEnumerateContent skips both local episodes in Japanese on CE.

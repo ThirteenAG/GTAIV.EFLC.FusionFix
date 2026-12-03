@@ -1,9 +1,6 @@
 ﻿[MO_MOUSE]
 Mouse Look Sensitivity
 
-[LANG_J]
-Japanese
-
 [WinterEvent0]
 Winter event deactivated
 
@@ -66,12 +63,6 @@ Select a brightness setting below to see its calibration pattern.
 
 [FF_HDRCAL_SDR]
 The calibration patterns of the brightness settings appear here when HDR output is on.
-
-[TLAD_WEB_AOD]
-AOD Dildo
-
-[TLAD_WEB_UR]
-UPTOWN RIDERS DOUBLE ENDER
 
 [DUMMY_l11]
 Dummy label.

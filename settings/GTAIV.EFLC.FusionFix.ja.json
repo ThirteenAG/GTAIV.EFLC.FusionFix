@@ -264,7 +264,7 @@
   "POSTFX.AmbientOcclusionSamples": "アンビエントオクルージョンのサンプル数",
   "POSTFX.EnablePreAlphaDepth": "プレアルファ深度",
   "POSTFX.EnablePreAlphaDepth.description": "背景ぼかしや薄明光線などの深度を使う効果が、窓などの透明な物体越しでも正しく表示されます。",
-  "Raw Input": "マウスの直接入力",
+  "Raw Input": "Raw Input",
   "Screen Filter": "画面フィルター",
   "Shader Precompilation": "シェーダーの事前コンパイル",
   "Shadow Filter": "ソフトシャドウ",
