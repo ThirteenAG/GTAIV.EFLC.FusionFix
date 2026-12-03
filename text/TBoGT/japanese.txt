@@ -2147,13 +2147,13 @@ THIS LABEL NEEDS TO BE HERE !!!
 ~PAD_LSTICK_ALL~で体重移動~n~~PAD_LT~と~PAD_RT~で左右のエアブレーキを操作する ~n~パラシュートをはずすには~INPUT_ENTER~~n~~INPUT_MELEE_ATTACK1~長押しでカメラを切替える
 
 [#6AC25A30]
-~PAD_LSTICK_ALL~で体重を移動する~n~~INPUT_MOUSE_LMB~と~INPUT_MOUSE_RMB~で左右のエアブレーキをかける~n~~INPUT_ENTER~でパラシュートを切り離す~n~~INPUT_NEXT_CAMERA~を長押しして視点を切り替える
+~PAD_LSTICK_ALL~で体重移動~n~~INPUT_MOUSE_LMB~と~INPUT_MOUSE_RMB~で左右のエアブレーキを操作する ~n~パラシュートをはずすには~INPUT_ENTER~~n~~INPUT_NEXT_CAMERA~長押しでカメラを切替える
 
 [PARA_CLASSIC]
 ~PAD_LSTICK_ALL~で体重移動 ~n~~PAD_LB~と~PAD_RB~で左右のエアブレーキを作動 ~n~~INPUT_ENTER~でパラシュートをはずす~n~~INPUT_MELEE_ATTACK1~長押しでカメラを切替える
 
 [#416E3A2D]
-~PAD_LSTICK_ALL~で体重を移動する~n~~INPUT_MOUSE_LMB~と~INPUT_MOUSE_RMB~で左右のエアブレーキをかける~n~~INPUT_ENTER~でパラシュートを切り離す~n~~INPUT_NEXT_CAMERA~を長押しして視点を切り替える
+~PAD_LSTICK_ALL~で体重移動 ~n~~INPUT_MOUSE_LMB~と~INPUT_MOUSE_RMB~で左右のエアブレーキを作動 ~n~~INPUT_ENTER~でパラシュートをはずす~n~~INPUT_NEXT_CAMERA~長押しでカメラを切替える
 
 [#B6738845]
 パラシュートを開け
@@ -2171,7 +2171,7 @@ THIS LABEL NEEDS TO BE HERE !!!
 ~INPUT_LOOK_UP~を上下に動かしてボトルを振り~n~~INPUT_FRONTEND_ACCEPT~で栓を開ける~n~~INPUT_PICKUP~でいつでも終了できる
 
 [#DD607F9F]
-~PAD_RSTICK_ALL~を上下に動かしてボトルを振り ~INPUT_MOUSE_LMB~で栓を開ける ~INPUT_PICKUP~でいつでも終了できる
+~PAD_RSTICK_ALL~を上下に動かしてボトルを振り~n~~INPUT_MOUSE_LMB~で栓を開ける~n~~INPUT_PICKUP~でいつでも終了できる
 
 [DRI_H2]
 ~PAD_RSTICK_ROTATE~を一定の速さで回して酒を飲め ~n~~INPUT_PICKUP~で終了する
@@ -2183,7 +2183,7 @@ THIS LABEL NEEDS TO BE HERE !!!
 ~s~~PAD_RSTICK_LEFTRIGHT~を動かして周りにシャンパンをブッかけろ
 
 [#01A0C819]
-~s~~PAD_RSTICK_ALL~を左右に動かしてシャンパンを振りまけ
+~s~~PAD_RSTICK_ALL~を左右に動かして~n~周りにシャンパンをブッかけろ
 
 [#D523AB40]
 ~INPUT_PICKUP~でショットを飲む 代金は店持ちだ
@@ -3827,13 +3827,13 @@ Round the Horny
 ~PAD_LSTICK_ALL~で体重移動~n~~PAD_LT~と~PAD_RT~で左右のエアブレーキをかける~n~~INPUT_ENTER~でパラシュートをはずす~n~~INPUT_MELEE_ATTACK1~長押しでカメラを切替える~n~~INPUT_DUCK~で煙幕を張る
 
 [#42B7E8E7]
-~PAD_LSTICK_ALL~で体重を移動する~n~~INPUT_MOUSE_LMB~と~INPUT_MOUSE_RMB~で左右のエアブレーキをかける~n~~INPUT_ENTER~でパラシュートを切り離す~n~~INPUT_NEXT_CAMERA~を長押しして視点を切り替える~n~~INPUT_DUCK~で煙を出す
+~PAD_LSTICK_ALL~で体重を移動する~n~~INPUT_MOUSE_LMB~と~INPUT_MOUSE_RMB~で左右のエアブレーキをかける~n~~INPUT_ENTER~でパラシュートを切り離す~n~~INPUT_NEXT_CAMERA~を長押しして視点を切り替える~n~~INPUT_DUCK~で煙幕を張る
 
 [#FA4D906B]
 ~PAD_LSTICK_ALL~で体重移動~n~~PAD_LB~と~PAD_RB~で左右のエアブレーキをかける~n~~INPUT_ENTER~でパラシュートをはずす~n~~INPUT_MELEE_ATTACK1~長押しでカメラを切替る~n~~INPUT_DUCK~で煙幕を張る
 
 [#5B377EC0]
-~PAD_LSTICK_ALL~で体重を移動する~n~~INPUT_MOUSE_LMB~と~INPUT_MOUSE_RMB~で左右のエアブレーキをかける~n~~INPUT_ENTER~でパラシュートを切り離す~n~~INPUT_NEXT_CAMERA~を長押しして視点を切り替える~n~~INPUT_DUCK~で煙を出す
+~PAD_LSTICK_ALL~で体重を移動する~n~~INPUT_MOUSE_LMB~と~INPUT_MOUSE_RMB~で左右のエアブレーキをかける~n~~INPUT_ENTER~でパラシュートを切り離す~n~~INPUT_NEXT_CAMERA~を長押しして視点を切り替える~n~~INPUT_DUCK~で煙幕を張る
 
 [NTGT_25]
 クイックプレイ
@@ -4607,7 +4607,7 @@ THIS LABEL NEEDS TO BE HERE !!!
 最初に7ゴールをあげたプレイヤーが勝利する
 
 [AH_RULES_1_PC:AIRHOCK]
-~PAD_RSTICK_ALL~でマレットを動かす~n~~INPUT_NEXT_CAMERA~で視点を切り替える~n~~INPUT_PICKUP~で終了
+~PAD_RSTICK_ALL~でマレットを動かす ~n~~INPUT_NEXT_CAMERA~でカメラ切替え~n~~INPUT_PICKUP~で終了
 
 [AH_S_YOU:AIRHOCK]
 得点ゲット!
@@ -8192,7 +8192,7 @@ Charles Turner
 ダンスでうっとりさせた~n~~INPUT_FRONTEND_ACCEPT~で女の子とダンスする~n~~INPUT_FRONTEND_CANCEL~でダンスを断る~n~~PAD_LB~でダンスをやめる
 
 [#329E3AE9:DANCING]
-ミスを抑えてダンスゲージをためると特別なグループダンスに参加できる~n~~INPUT_SPRINT~でダンスを始める~n~~INPUT_PICKUP~で終了
+失敗せずにダンスゲージを溜めると~n~特別なグループダンスに参加できる~n~~INPUT_SPRINT~でダンスを開始~n~~INPUT_PICKUP~で終了
 
 [DANC_B6:DANCING]
 6ビート
@@ -8225,7 +8225,7 @@ Charles Turner
 1ビート
 
 [#74316594:DANCING]
-ホールド中に音楽のリズムに合わせて~INPUT_ATTACK~か~INPUT_AIM~を押すとダンスゲージが増える~n~~INPUT_ENTER~で続きを読む~n~~INPUT_SPRINT~でダンスを始める~n~~INPUT_PICKUP~で終了
+ホールド中に音楽のリズムに合わせて~INPUT_ATTACK~または~INPUT_AIM~を押すと ダンスゲージが増える~n~~INPUT_ENTER~で続きを読む~n~~INPUT_SPRINT~でダンスを開始~n~~INPUT_PICKUP~で終了
 
 [#7DC1B592:DANCING]
 ~PAD_B~
@@ -66920,7 +66920,7 @@ GIRL2_QB1
 ボールが的に近い距離に届くほど 高ポイントを獲得できる 的に直接当てるとボーナスポイントがもらえる
 
 [#6CA4A46D:GOLF]
-~INPUT_FREE_AIM~を長押ししてズーム~n~~INPUT_MOVE_LEFT~と~INPUT_MOVE_RIGHT~でカメラを回す
+~INPUT_FREE_AIM~長押しでカメラをズームできる ~n~~INPUT_MOVE_LEFT~と~INPUT_MOVE_RIGHT~でカメラが回転する
 
 [GOLF_O_SCORE:GOLF]
 相手の合計スコア:~1~
@@ -70475,7 +70475,7 @@ Go
 ~r~エンリケが死んじまった
 
 [CRADIO_PC:TONY1]
-~s~車に乗っている時は~INPUT_MOUSE_WHEEL_UP~と~INPUT_MOUSE_WHEEL_DOWN~でラジオ局を切り替える
+~s~乗車中に~INPUT_MOUSE_WHEEL_UP~または~INPUT_MOUSE_WHEEL_DOWN~でラジオの選局ができる
 
 [#CB8371C0:TONY1]
 ~r~アルマンドが死んじまった
@@ -70793,7 +70793,7 @@ Go
 ~b~トニー~s~がビルから出るまで待て
 
 [#C8ADD301:TONY2]
-~s~~INPUT_ATTACK~で武器を発射する
+~s~~INPUT_ATTACK~で銃を撃つ
 
 [#CA1F059F:TONY2]
 ~s~ミッション完了
@@ -70907,7 +70907,7 @@ Go
 ~b~ロッコ~s~を追ってゴルフクラブの外へ出ろ
 
 [#EB099F6D:TONY3]
-~INPUT_FREE_AIM~を長押ししてズーム~n~~INPUT_MOVE_LEFT~と~INPUT_MOVE_RIGHT~でカメラを回す
+~INPUT_FREE_AIM~長押しでカメラをズームできる ~n~~INPUT_MOVE_LEFT~と~INPUT_MOVE_RIGHT~でカメラを回転させる
 
 [#EDEE2760:TONY3]
 ~PAD_RSTICK_UP~を動かしてボールを打つ

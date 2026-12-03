@@ -689,7 +689,7 @@ Dummy label.
 ~s~このカメラモードのときは~n~~PAD_RSTICK_LEFT~や~PAD_RSTICK_RIGHT~で 他のバイカーの視点に~n~切り替えることができる
 
 [BKR_CAM_HLP1_PC]
-~s~このカメラでは ~MOUSE~を左右に動かすと他のバイカーの視点に切り替わる
+~s~このカメラモードのときは~n~~MOUSE~を左右に動かすと 他のバイカーの視点に~n~切り替えることができる
 
 [BOWLING_07]
 ボウリング料金 $10
@@ -1592,7 +1592,7 @@ GTA episodic content proof of concept demo
 ~INPUT_PHONE_CANCEL~でメニューを閉じ 携帯をしまう
 
 [E1REPLAY]
-~s~レーダーの上のアイコンはリプレイ用のメールだ ~INPUT_PHONE_TAKE_OUT~でメールを読み ~h~リプレイ~s~を選ぶと直前に失敗したミッションをやり直せる
+~s~レーダーの上に表示されたアイコンは ミッションの再挑戦に関する メッセージだ~n~~INPUT_PHONE_TAKE_OUT~でメッセージを読み ~h~再挑戦~s~を選べば 同じミッションにチャレンジできる
 
 [LOCKON]
 ~INPUT_AIM~長押しで敵をロックオン~n~~INPUT_ATTACK~で銃を撃つ
@@ -1610,7 +1610,7 @@ GTA episodic content proof of concept demo
 ~PAD_LT~を軽く引くとフリーエイムに切り替わる ~PAD_RSTICK_ALL~で狙いをつける(標準操作)
 
 [FREEAIM_PC]
-~s~~INPUT_ATTACK~で武器を発射する
+~s~~INPUT_ATTACK~で銃を撃つ
 
 [B2_STAM]
 ~s~携帯電話からマルチプレイを選択すると~n~フレンドや他のSocial Clubユーザーと~n~オンラインプレイができる
@@ -2210,22 +2210,22 @@ RPG
 バン:SLAMVAN
 
 [CP_CHEATED_17]
-チートを有効にした - "INNOVATION"
+チート「Innovation」が有効
 
 [CP_CHEATED_18]
-チートを有効にした - "HEXER"
+チート「Hexer」が有効
 
 [CP_CHEATED_19]
-チートを有効にした - "HAKUCHOU"
+チート「Hakuchou」が有効
 
 [CP_CHEATED_20]
-チートを有効にした - "DOUBLET"
+チート「Double T」が有効
 
 [CP_CHEATED_21]
-チートを有効にした - "GANG BURRITO"
+チート「Gang Burrito」が有効
 
 [CP_CHEATED_22]
-チートを有効にした - "SLAMVAN"
+チート「Slamvan」が有効
 
 [CP_ANIMTM_13]
 ザ・ロストMC
@@ -3923,13 +3923,13 @@ Bogan's Revenge
 ロードバイク
 
 [NF_STATUS_306]
-2分間走る
+2分逃げたら勝利
 
 [NF_STATUS_307]
-5分間走る
+5分逃げたら勝利
 
 [NF_STATUS_308]
-10分間走る
+10分逃げたら勝利
 
 [NF_STATUS_309]
 全員走ったら終了
@@ -3983,7 +3983,7 @@ Bogan's Revenge
 先に7回ゴールを決めたプレイヤーが勝利する
 
 [AH_RULES_1_PC:AIRHOCK]
-~PAD_RSTICK_ALL~でマレットを動かす~n~~INPUT_NEXT_CAMERA~で視点を切り替える~n~~INPUT_PICKUP~で終了
+~PAD_RSTICK_ALL~でマレットを動かす~n~~INPUT_NEXT_CAMERA~で視点を変更~n~~INPUT_PICKUP~で終了する
 
 [AH_S_YOU:AIRHOCK]
 得点ゲット!
@@ -51836,10 +51836,10 @@ E1FCC3_ACT_ARRIVE_GANG_GW_BOH_CA
 ~r~ジムのバイクがイカレちまった
 
 [ZOOM:JIM2]
-~s~照準を合わせている時に~PAD_RSTICK_NONE~でズームの倍率を切り替える
+~s~~PAD_RSTICK_NONE~でズーム倍率を切り替える
 
 [ZOOM_PC:JIM2]
-~s~照準を合わせている時に~INPUT_MOUSE_WHEEL_UP~と~INPUT_MOUSE_WHEEL_DOWN~でズームの倍率を変える
+~s~照準中に~INPUT_MOUSE_WHEEL_UP~と~INPUT_MOUSE_WHEEL_DOWN~でズームの倍率を切り替える
 
 [J2_ANYBIKE:JIM2]
 ~s~~b~バイク~s~に戻れ
@@ -52250,7 +52250,7 @@ LOST MC
 ~r~You lose
 
 [BKCOMBATHLP3_PC:JIMRACE]
-バットで他の選手を攻撃できる ~INPUT_MOUSE_LMB~で左側を ~INPUT_MOUSE_RMB~で右側を攻撃する
+バットで相手の邪魔ができるぞ~n~~INPUT_MOUSE_LMB~で左攻撃 ~n~~INPUT_MOUSE_RMB~で右攻撃
 
 [CNT3:JIMRACE]
 3
@@ -52259,7 +52259,7 @@ LOST MC
 You win
 
 [BKCOMBATHLP2_PC:JIMRACE]
-~INPUT_MOUSE_LMB~を長押しすると左側に ~INPUT_MOUSE_RMB~を長押しすると右側に強い一撃を放つ
+~INPUT_MOUSE_LMB~長押しで左強攻撃~n~~INPUT_MOUSE_RMB~長押しで右強攻撃
 
 [HELPRCCOEA:JIMRACE]
 ボタンを押すとイーストレースコースを選択する~n~ 0:ボーハン_ストリップ ~n~ 1:ボーハン_ビーチ ~n~ 2:ボーハン_ステップ ~n~ 5:ショットラー_駅
@@ -52280,7 +52280,7 @@ RACE
 2nd
 
 [BKCOMBATHLP4_PC:JIMRACE]
-~INPUT_MOUSE_LMB~を長押しすると左側に ~INPUT_MOUSE_RMB~を長押しすると右側に強い一撃を放つ
+~INPUT_MOUSE_LMB~ 長押しで左強攻撃~n~~INPUT_MOUSE_RMB~ 長押しで右強攻撃
 
 [BKCOMBATHLP1:JIMRACE]
 バットで相手の邪魔ができるぞ~n~~INPUT_VEH_HEADLIGHT~で左攻撃 ~n~~INPUT_VEH_CIN_CAM~で右攻撃
@@ -52310,7 +52310,7 @@ Go
 スタートラインにつけ
 
 [BKCOMBATHLP1_PC:JIMRACE]
-バットで他の選手を攻撃できる ~INPUT_MOUSE_LMB~で左側を ~INPUT_MOUSE_RMB~で右側を攻撃する
+バットで相手の邪魔ができるぞ~n~~INPUT_MOUSE_LMB~で左攻撃 ~n~~INPUT_MOUSE_RMB~で右攻撃
 
 [1STBR:JIMRACE]
 1st
@@ -54296,7 +54296,7 @@ Hoon Dog
 コース
 
 [BKHELPB1_PC:RACESE1]
-バットで他の選手を攻撃できる ~INPUT_MOUSE_LMB~で左側を ~INPUT_MOUSE_RMB~で右側を攻撃する
+バットで相手の邪魔をしよう~n~~INPUT_MOUSE_LMB~で左攻撃~n~~INPUT_MOUSE_RMB~で右攻撃
 
 [VEH_DAMAGE1:RACESE1]
 あり
@@ -54311,7 +54311,7 @@ Annihilator
 Bayshore Run
 
 [BKHELPA1_PC:RACESE1]
-バットで他の選手を攻撃できる ~INPUT_MOUSE_LMB~で左側を ~INPUT_MOUSE_RMB~で右側を攻撃する
+バットで相手の邪魔をしよう~n~~INPUT_MOUSE_LMB~で左攻撃~n~~INPUT_MOUSE_RMB~で右攻撃
 
 [TAKESLEAD:RACESE1]
 が1位になった
@@ -54350,7 +54350,7 @@ Derailer
 乗り物へのダメージ
 
 [BKHELPA2_PC:RACESE1]
-~INPUT_MOUSE_LMB~を長押しすると左側に ~INPUT_MOUSE_RMB~を長押しすると右側に強い一撃を放つ
+~INPUT_MOUSE_LMB~ 長押しで左強攻撃~n~~INPUT_MOUSE_RMB~ 長押しで右強攻撃
 
 [BIKE_TRACKS22:RACESE1]
 Broker Back
@@ -54377,7 +54377,7 @@ Fairground Distraction
 Carousel
 
 [BKHELPB2_PC:RACESE1]
-~INPUT_MOUSE_LMB~を長押しすると左側に ~INPUT_MOUSE_RMB~を長押しすると右側に強い一撃を放つ
+~INPUT_MOUSE_LMB~ 長押しで左強攻撃~n~~INPUT_MOUSE_RMB~ 長押しで右強攻撃
 
 [VEHICLE:RACESE1]
 乗り物
