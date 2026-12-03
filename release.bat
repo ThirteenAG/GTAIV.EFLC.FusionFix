@@ -13,7 +13,8 @@ call buildwtd.bat || exit /b 1
 call buildshaders.bat
 call buildgxt.bat || exit /b 1
 
-7z a -uq0 "GTAIV.EFLC.FusionFix.zip" ".\data\*" ^
+rem Drop obsolete and excluded paths when updating an existing release.
+7z a -up0q0 "GTAIV.EFLC.FusionFix.zip" ".\data\*" ^
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.EFLC.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\TLAD.FusionFix ^

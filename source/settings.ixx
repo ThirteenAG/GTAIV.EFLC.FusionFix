@@ -4732,8 +4732,6 @@ int32_t __cdecl NATIVE_GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT(char* name)
     return ret;
 }
 
-export bool JapaneseEpisodesEnabled = false;
-
 class Settings
 {
     struct EpisodeManifest
@@ -4862,14 +4860,13 @@ public:
                     return;
             }
             japaneseResourcePath = std::move(folder);
-            JapaneseEpisodesEnabled = true;
 
             // CExtraContentManager::BeginEnumerateContent skips both local episodes in Japanese on CE.
             injector::MakeNOP(discovery.get_first(10), 6, true);
             injector::MakeNOP(discovery.get_first(23), 6, true);
 
             // CFrontEnd::ProcessMenuInput uses this count for unlocked installations.
-            injector::WriteMemory<uint8_t>(language.get_first(13), 7, true);
+            injector::WriteMemory<uint8_t>(language.get_first(13), eLANG_JAPANESE + 1, true);
         };
 
         // The next pause menu starts at the screens' own options, not at a page or another category

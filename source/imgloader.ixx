@@ -1442,7 +1442,7 @@ public:
                                     if (std::any_of(defaultImgList.begin(), defaultImgList.end(), [&](const char* s) { return iequals(s, imgPath.c_str()); }))
                                         continue;
 
-                                    if (JapaneseEpisodesEnabled && std::any_of(japaneseScriptArchives.begin(), japaneseScriptArchives.end(), [&](const auto& archive) { return archive && iequals(*archive, "update:/" + imgPath); }))
+                                    if (!japaneseResourcePath.empty() && std::any_of(japaneseScriptArchives.begin(), japaneseScriptArchives.end(), [&](const auto& archive) { return archive && iequals(*archive, "update:/" + imgPath); }))
                                         continue;
 
                                     if (CText::hasViceCityStrings() && imgPath == "GTAIV.EFLC.FusionFix/GTAIV.EFLC.FusionFix.img")
@@ -1573,14 +1573,14 @@ public:
                                     if (CText::hasViceCityStrings())
                                         curEp = episodicPaths.size() - 1;
 
-                                    if (curEp < int32_t(episodicPaths.size()) && contains_subfolder(relativePath, episodicPaths[curEp]))
+                                    if (curEp >= 0 && curEp < int32_t(episodicPaths.size()) && contains_subfolder(relativePath, episodicPaths[curEp]))
                                     {
                                         constexpr const char* stock[] = {
                                             "GTAIV.EFLC.FusionFix/IV/GTAIV.FusionFix.img",
                                             "GTAIV.EFLC.FusionFix/TLAD/TLAD.FusionFix.img",
                                             "GTAIV.EFLC.FusionFix/TBoGT/TBOGT.FusionFix.img"
                                         };
-                                        if (JapaneseEpisodesEnabled && curEp >= 0 && curEp < 3 && iequals(imgPath.substr(8), stock[curEp]))
+                                        if (!japaneseResourcePath.empty() && curEp < std::ssize(stock) && iequals(imgPath.substr(8), stock[curEp]))
                                         {
                                             auto& archive = japaneseScriptArchives[curEp];
                                             if (!archive)
