@@ -30,8 +30,8 @@ rem Drop obsolete and excluded paths when updating an existing release.
 -x!update\common\text\japanese.gxt ^
 -x!update\TLAD\common\text\japanese.gxt ^
 -x!update\TBoGT\common\text\japanese.gxt ^
--x!update\TLAD\pc\textures\fonts_j.wtd ^
--x!update\TBoGT\pc\textures\fonts_j.wtd ^
+-x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TLAD\pc\textures\fonts_j.wtd ^
+-x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TBoGT\pc\textures\fonts_j.wtd ^
 -x!FusionFixHub.exe ^
 -xr!*\.gitkeep
 

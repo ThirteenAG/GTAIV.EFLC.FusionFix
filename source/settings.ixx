@@ -4743,6 +4743,10 @@ class Settings
     static bool PrepareJapaneseEpisodeManifest(const std::filesystem::path& episode, EpisodeManifest& manifest)
     {
         auto root = GetExeModulePath() / episode;
+        if (!std::ifstream(root / L"common/data/fonts_j.dat", std::ios::binary) ||
+            !std::ifstream(root / L"pc/textures/fonts_j.wtd", std::ios::binary))
+            return false;
+
         std::ifstream content(root / L"content.dat", std::ios::binary);
         std::string data{ std::istreambuf_iterator<char>(content), {} };
         std::istringstream lines(data);
@@ -4791,8 +4795,7 @@ class Settings
             return false;
 
         constexpr const wchar_t* files[] = {
-            L"TLAD/common/text/japanese.gxt", L"TLAD/common/data/fonts_j.dat", L"TLAD/pc/textures/fonts_j.wtd",
-            L"TBoGT/common/text/japanese.gxt", L"TBoGT/common/data/fonts_j.dat", L"TBoGT/pc/textures/fonts_j.wtd"
+            L"TLAD/common/text/japanese.gxt", L"TBoGT/common/text/japanese.gxt"
         };
         std::error_code ec;
         for (auto file : files)
