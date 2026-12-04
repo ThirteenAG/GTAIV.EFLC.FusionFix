@@ -366,23 +366,35 @@ public:
     static inline void** HookedVTable{};
     static inline bool Hooked{};
 
+    // The Direct3D 9 runtime (DirectX 9 and DirectX 12) writes its own draw function back into the device's table when
+    // the device is reset (a window mode or resolution change, Night Shadows, alt-tab from fullscreen), without a new
+    // table. The hook is checked every frame and put back then: without it no motion vectors are drawn, and the resolve,
+    // DLAA and FSR take whatever the stencil target held, so the jitter shows unresolved.
     static void InstallHooks()
     {
         auto device = RealDevice();
+        if (!device)
+            return;
         auto vtable = *reinterpret_cast<void***>(device);
-        if (vtable != HookedVTable && vtable[82] != reinterpret_cast<void*>(&DrawIndexedPrimitive))
-        {
-            RealDraw = reinterpret_cast<decltype(RealDraw)>(vtable[82]);
-            injector::WriteMemory(&vtable[82], &DrawIndexedPrimitive, true);
-            HookedVTable = vtable;
-            Hooked = true;
-        }
+        auto slot = vtable[82];
+        if (slot == reinterpret_cast<void*>(&DrawIndexedPrimitive))
+            return;
+        // Something else that hooked the draw after us on this table keeps it (it may call ours)
+        if (vtable == HookedVTable && Hooked && slot != reinterpret_cast<void*>(RealDraw))
+            return;
+        RealDraw = reinterpret_cast<decltype(RealDraw)>(slot);
+        injector::WriteMemory(&vtable[82], &DrawIndexedPrimitive, true);
+        HookedVTable = vtable;
+        Hooked = true;
     }
 
     // End of a frame, render thread: the targets are made when a temporal mode gets chosen and released when it's
     // switched off, and draws go straight to the device again (unless something hooked the draw after us)
     static void UpdateResources()
     {
+        // Starts the hub with the first frame, menus and loading screens included: the menu offers DLAA and FSR once
+        // the hub reports them usable, before a game is loaded too
+        Antialiasing::detail::TheUpscaler().Update(RealDevice());
         if (Chosen())
         {
             if (Pending)
@@ -528,11 +540,10 @@ public:
     {
         if (!Ready)
         {
-            // Starts the hub, so the menu can offer DLAA and FSR
-            Antialiasing::detail::TheUpscaler().Update(RealDevice());
             LastMode = Mode::Off;
             return;
         }
+        InstallHooks();
         auto viewport = rage::GetCurrentViewport();
         StencilRT = rage::grcTextureFactoryPC::GetRTByName("_STENCIL_BUFFER_");
         if (!viewport || !Ready || !StencilRT || !StencilRT->mD3DTexture)
