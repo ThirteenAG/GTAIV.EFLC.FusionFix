@@ -3177,7 +3177,7 @@ private:
         for (auto& source : menuTextSources)
         {
             auto hash = GetHash(source.key.c_str());
-            if (source.gameText && (VanillaHasText(source.key) || (!japaneseResourcePath.empty() && gxtEntries.contains(hash))))
+            if (source.gameText && (VanillaHasText(source.key) || (japaneseEpisodesEnabled && gxtEntries.contains(hash))))
                 CText::menuTexts.erase(hash);
             else
                 CText::menuTexts[hash] = ToGameText(source.text());
@@ -4822,6 +4822,9 @@ public:
             if (discovery.size() != 1 || language.size() != 1)
                 return;
 
+            // The TLAD gang-status script uses the Russian panel dimensions only on CE.
+            CText::menuTexts[GetHash("FF_TLAD_CERU")] = L"1";
+
             std::array<std::filesystem::path, 2> episodes{ L"TLAD", L"TBoGT" };
             std::array<EpisodeManifest, 2> manifests;
             for (size_t i = 0; i < episodes.size(); ++i)
@@ -4834,7 +4837,7 @@ public:
                 if (!RegisterJapaneseEpisodeManifest(episodes[i], manifests[i]))
                     return;
             }
-            japaneseResourcePath = GetThisModulePath() / L"GTAIV.EFLC.FusionFix/CompleteEdition/Japanese";
+            japaneseEpisodesEnabled = true;
 
             // CExtraContentManager::BeginEnumerateContent skips both local episodes in Japanese on CE.
             injector::MakeNOP(discovery.get_first(10), 6, true);

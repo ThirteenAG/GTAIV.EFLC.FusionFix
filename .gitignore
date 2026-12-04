@@ -374,8 +374,3 @@ data/plugins/GTAIV.EFLC.FusionFix.asi
 data/d3d9.dll
 GTAIV.EFLC.FusionFix.zip
 .env
-/data/plugins/GTAIV.EFLC.FusionFix/CompleteEdition/Japanese/**/*.gxt
-/data/plugins/GTAIV.EFLC.FusionFix/CompleteEdition/Japanese/**/*.img
-/data/plugins/GTAIV.EFLC.FusionFix/CompleteEdition/Japanese/**/*.wtd
-/scripts/Japanese/*.img
-/data/plugins/GTAIV.EFLC.FusionFix/CompleteEdition/Japanese/scripts/*.sha256

@@ -18,7 +18,7 @@ export uint32_t GetHash(const char* str)
 }
 
 export std::unordered_map<uint32_t, std::wstring> gxtEntries;
-export std::filesystem::path japaneseResourcePath;
+export bool japaneseEpisodesEnabled = false;
 
 void LoadAdditionalIVText(cStringContainer& container, const std::filesystem::path& path)
 {
@@ -56,7 +56,7 @@ void LoadCustomGXT(std::filesystem::path& path, bool fusionFix)
         {
             if (!container.ReadGXT(path, false))
                 return;
-            if (fusionFix && !japaneseResourcePath.empty())
+            if (fusionFix && japaneseEpisodesEnabled)
             {
                 if (const auto& ce = std::as_const(container.m_missionTables)["CE"])
                 {

@@ -12,14 +12,12 @@ module;
 #include <unordered_set>
 #include <cwctype>
 #include <wincrypt.h>
-#include <upscaler/graphics_api.h>
 #pragma comment(lib, "crypt32.lib")
 
 export module imgloader;
 
 import common;
 import settings;
-import gxtloader;
 import comvars;
 
 struct VFSFileEntry
@@ -1019,25 +1017,6 @@ inline std::shared_ptr<std::vector<uint8_t>> CreateImgFromFileList(const std::ve
 
 class IMGLoader
 {
-    inline static std::array<std::optional<std::string>, 2> japaneseScriptArchives;
-
-    static std::string JapaneseScriptArchive(const std::filesystem::path& update, const std::filesystem::path& stock)
-    {
-        auto episode = stock.parent_path().filename();
-        auto filename = episode.wstring() + L".Japanese.img";
-        auto source = japaneseResourcePath / "scripts" / filename;
-        std::ifstream expected(source.wstring() + L".sha256");
-        std::string hash;
-        if (!(expected >> hash) || !iequals(hash, FusionFixGraphicsApi::detail::Sha256(update / stock)))
-            return {};
-
-        // Give the private archive a name on the game's update device at the original archive's priority.
-        auto alias = std::filesystem::path(L"FusionFix.Japanese") / filename;
-        if (!UAL::AddVirtualPathForOverloadW((update / alias).c_str(), source.c_str(), INT_MIN))
-            return {};
-        return "update:/" + alias.generic_string();
-    }
-
 public:
     IMGLoader()
     {
@@ -1442,9 +1421,6 @@ public:
                                     if (std::any_of(defaultImgList.begin(), defaultImgList.end(), [&](const char* s) { return iequals(s, imgPath.c_str()); }))
                                         continue;
 
-                                    if (!japaneseResourcePath.empty() && std::any_of(japaneseScriptArchives.begin(), japaneseScriptArchives.end(), [&](const auto& archive) { return archive && iequals(*archive, "update:/" + imgPath); }))
-                                        continue;
-
                                     if (CText::hasViceCityStrings() && imgPath == "GTAIV.EFLC.FusionFix/GTAIV.EFLC.FusionFix.img")
                                         continue;
 
@@ -1574,21 +1550,7 @@ public:
                                         curEp = episodicPaths.size() - 1;
 
                                     if (curEp >= 0 && curEp < int32_t(episodicPaths.size()) && contains_subfolder(relativePath, episodicPaths[curEp]))
-                                    {
-                                        constexpr const char* stock[] = {
-                                            "GTAIV.EFLC.FusionFix/TLAD/TLAD.FusionFix.img",
-                                            "GTAIV.EFLC.FusionFix/TBoGT/TBOGT.FusionFix.img"
-                                        };
-                                        if (!japaneseResourcePath.empty() && curEp > 0 && curEp <= std::ssize(stock) && iequals(imgPath.substr(8), stock[curEp - 1]))
-                                        {
-                                            auto& archive = japaneseScriptArchives[curEp - 1];
-                                            if (!archive)
-                                                archive = JapaneseScriptArchive(updatePath, stock[curEp - 1]);
-                                            if (!archive->empty())
-                                                CImgManager__addImgFile(archive->data(), 1, -1);
-                                        }
                                         CImgManager__addImgFile(imgPath.data(), 1, -1);
-                                    }
                                 }
                                 else
                                     CImgManager__addImgFile(imgPath.data(), 1, -1);

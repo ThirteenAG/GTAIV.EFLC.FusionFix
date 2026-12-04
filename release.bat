@@ -19,9 +19,7 @@ rem Drop obsolete and excluded paths when updating an existing release.
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\TLAD.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\TBOGT.FusionFix ^
--x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\labels ^
--x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\common\text\japanese.gxt ^
--x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\scripts\IV.Japanese.img* ^
+-x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese ^
 -x!update\GTAIV.EFLC.FusionFix\TLAD.Japanese ^
 -x!update\GTAIV.EFLC.FusionFix\TBOGT.Japanese ^
 -x!update\GTAIV.EFLC.FusionFix\FusionTrees ^
@@ -29,10 +27,6 @@ rem Drop obsolete and excluded paths when updating an existing release.
 -x!update\GTAIV.EFLC.FusionFix\cdimagemake.ims ^
 -x!update\GTAIV.EFLC.FusionFix\TLAD\TLAD.Japanese.img ^
 -x!update\common\text\japanese.gxt ^
--x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TLAD\common\text\japanese.gxt ^
--x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TBoGT\common\text\japanese.gxt ^
--x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TLAD\pc\textures\fonts_j.wtd ^
--x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TBoGT\pc\textures\fonts_j.wtd ^
 -x!FusionFixHub.exe ^
 -xr!*\.gitkeep
 
