@@ -28,8 +28,8 @@ rem Drop obsolete and excluded paths when updating an existing release.
 -x!update\GTAIV.EFLC.FusionFix\cdimagemake.ims ^
 -x!update\GTAIV.EFLC.FusionFix\TLAD\TLAD.Japanese.img ^
 -x!update\common\text\japanese.gxt ^
--x!update\TLAD\common\text\japanese.gxt ^
--x!update\TBoGT\common\text\japanese.gxt ^
+-x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TLAD\common\text\japanese.gxt ^
+-x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TBoGT\common\text\japanese.gxt ^
 -x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TLAD\pc\textures\fonts_j.wtd ^
 -x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\TBoGT\pc\textures\fonts_j.wtd ^
 -x!FusionFixHub.exe ^

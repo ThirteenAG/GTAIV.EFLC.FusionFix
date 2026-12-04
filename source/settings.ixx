@@ -4743,7 +4743,8 @@ class Settings
     static bool PrepareJapaneseEpisodeManifest(const std::filesystem::path& episode, EpisodeManifest& manifest)
     {
         auto root = GetExeModulePath() / episode;
-        if (!std::ifstream(root / L"common/data/fonts_j.dat", std::ios::binary) ||
+        if (!std::ifstream(root / L"common/text/japanese.gxt", std::ios::binary) ||
+            !std::ifstream(root / L"common/data/fonts_j.dat", std::ios::binary) ||
             !std::ifstream(root / L"pc/textures/fonts_j.wtd", std::ios::binary))
             return false;
 
@@ -4789,30 +4790,6 @@ class Settings
         return true;
     }
 
-    static bool RegisterJapaneseFiles(const std::filesystem::path& folder)
-    {
-        if (!UAL::GetOverloadedFilePathW || !UAL::AddVirtualPathForOverloadW)
-            return false;
-
-        constexpr const wchar_t* files[] = {
-            L"TLAD/common/text/japanese.gxt", L"TBoGT/common/text/japanese.gxt"
-        };
-        std::error_code ec;
-        for (auto file : files)
-        {
-            if (!std::filesystem::is_regular_file(folder / file, ec))
-                return false;
-        }
-        for (auto file : files)
-        {
-            auto path = GetExeModulePath() / file;
-            // Loose and packaged overlays take precedence. An API virtual file also wins over this lowest-priority redirect.
-            if (!UAL::GetOverloadedFilePathW(path.c_str(), nullptr, 0))
-                UAL::AddVirtualPathForOverloadW(path.c_str(), (folder / file).c_str(), INT_MIN);
-        }
-        return true;
-    }
-
     static bool RegisterJapaneseEpisodeManifest(const std::filesystem::path& episode, const EpisodeManifest& manifest)
     {
         if (manifest.data.empty())
@@ -4852,15 +4829,12 @@ public:
                 if (!PrepareJapaneseEpisodeManifest(episodes[i], manifests[i]))
                     return;
             }
-            auto folder = GetThisModulePath() / L"GTAIV.EFLC.FusionFix/CompleteEdition/Japanese";
-            if (!RegisterJapaneseFiles(folder))
-                return;
             for (size_t i = 0; i < episodes.size(); ++i)
             {
                 if (!RegisterJapaneseEpisodeManifest(episodes[i], manifests[i]))
                     return;
             }
-            japaneseResourcePath = std::move(folder);
+            japaneseResourcePath = GetThisModulePath() / L"GTAIV.EFLC.FusionFix/CompleteEdition/Japanese";
 
             // CExtraContentManager::BeginEnumerateContent skips both local episodes in Japanese on CE.
             injector::MakeNOP(discovery.get_first(10), 6, true);
