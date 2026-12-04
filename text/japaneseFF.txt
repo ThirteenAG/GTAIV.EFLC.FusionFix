@@ -64,12 +64,6 @@
 [FF_HDRCAL_SDR]
 HDR出力がオンのとき、明るさの設定のキャリブレーション画面がここに表示されます。
 
-[TLAD_WEB_AOD]
-AOD Stick
-
-[TLAD_WEB_UR]
-UPTOWN RIDERS NAVEL PIERCING
-
 { Additional text for the base IV campaign. }
 [#7010A3BA:IV]
 ALICE COOPERのGo To Hellでした。

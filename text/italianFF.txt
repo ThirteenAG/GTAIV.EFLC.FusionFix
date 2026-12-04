@@ -64,11 +64,5 @@ Seleziona un'impostazione di luminosità qui sotto per vederne la schermata di c
 [FF_HDRCAL_SDR]
 Le schermate di calibrazione delle impostazioni di luminosità appaiono qui quando l'uscita HDR è attiva.
 
-[TLAD_WEB_AOD]
-AOD Dildo
-
-[TLAD_WEB_UR]
-UPTOWN RIDERS DOUBLE ENDER
-
 [DUMMY_l11]
 Dummy label.

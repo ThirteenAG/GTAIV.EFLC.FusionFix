@@ -64,11 +64,5 @@ Selecciona un ajuste de brillo de abajo para ver su patrón de calibración.
 [FF_HDRCAL_SDR]
 Los patrones de calibración de los ajustes de brillo aparecen aquí cuando la salida HDR está activada.
 
-[TLAD_WEB_AOD]
-AOD Dildo
-
-[TLAD_WEB_UR]
-UPTOWN RIDERS DOUBLE ENDER
-
 [DUMMY_l11]
 Dummy label.
