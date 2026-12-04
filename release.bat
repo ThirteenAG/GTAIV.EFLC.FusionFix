@@ -19,6 +19,7 @@ rem Drop obsolete and excluded paths when updating an existing release.
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\TLAD.FusionFix ^
 -x!update\GTAIV.EFLC.FusionFix\TBOGT.FusionFix ^
+-x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\labels ^
 -x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\common\text\japanese.gxt ^
 -x!plugins\GTAIV.EFLC.FusionFix\CompleteEdition\Japanese\scripts\IV.Japanese.img* ^
 -x!update\GTAIV.EFLC.FusionFix\TLAD.Japanese ^

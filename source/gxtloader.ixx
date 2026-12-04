@@ -45,9 +45,10 @@ void LoadAdditionalIVText(cStringContainer& container, const std::filesystem::pa
     gxtEntries.merge(additions);
 }
 
-void LoadCustomGXT(std::filesystem::path& path)
+void LoadCustomGXT(std::filesystem::path& path, bool fusionFix)
 {
     cStringContainer container(KEYTYPE_JENKINS, true, false);
+    std::unordered_map<uint32_t, std::wstring> ceLabels;
     const bool japanese = iequals(path.filename().wstring(), L"japaneseFF.gxt");
     [&]()
     {
@@ -55,6 +56,15 @@ void LoadCustomGXT(std::filesystem::path& path)
         {
             if (!container.ReadGXT(path, false))
                 return;
+            if (fusionFix && !japaneseResourcePath.empty())
+            {
+                if (const auto& ce = std::as_const(container.m_missionTables)["CE"])
+                {
+                    // Keep earlier custom GXT overrides ahead of the CE fallback labels.
+                    ce->GetMap(ceLabels);
+                    gxtEntries.merge(ceLabels);
+                }
+            }
             if (japanese)
                 LoadAdditionalIVText(container, path);
             container.m_mainTable->GetMap(gxtEntries);
@@ -73,12 +83,6 @@ char* __fastcall sub_8C5D70(void* _this, void* edx, int a2, char* a3, char a4)
 
     gxtEntries.clear();
 
-    if (!japaneseResourcePath.empty())
-    {
-        auto labels = japaneseResourcePath / "labels" / std::filesystem::path(ret).filename();
-        LoadCustomGXT(labels);
-    }
-
     std::vector<std::string> suffixes = { "RR", "CV", "FF" };
 
     for (auto i = 1; i < 10; i++)
@@ -90,7 +94,7 @@ char* __fastcall sub_8C5D70(void* _this, void* edx, int a2, char* a3, char a4)
         t = t.substr(t.find_last_of("/\\") + 1);
         t.insert(t.find_last_of('.'), it);
         auto filePath = GetModulePath(GetModuleHandleW(NULL)).parent_path() / "common" / "text" / t;
-        LoadCustomGXT(filePath);
+        LoadCustomGXT(filePath, it == "FF");
     }
 
     return ret;

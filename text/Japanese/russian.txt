@@ -1,5 +1,0 @@
-﻿[LANG_J]
-Японский
-
-[DUMMY_l11]
-Dummy label.

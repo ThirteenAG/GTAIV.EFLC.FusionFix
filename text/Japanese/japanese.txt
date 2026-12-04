@@ -1,8 +1,0 @@
-﻿[LANG_J]
-日本語
-
-[Raw Input]
-マウスの直接入力
-
-[DUMMY_l11]
-Dummy label.
