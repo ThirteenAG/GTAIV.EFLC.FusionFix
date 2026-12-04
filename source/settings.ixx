@@ -4791,7 +4791,6 @@ class Settings
             return false;
 
         constexpr const wchar_t* files[] = {
-            L"common/text/japanese.gxt",
             L"TLAD/common/text/japanese.gxt", L"TLAD/common/data/fonts_j.dat", L"TLAD/pc/textures/fonts_j.wtd",
             L"TBoGT/common/text/japanese.gxt", L"TBoGT/common/data/fonts_j.dat", L"TBoGT/pc/textures/fonts_j.wtd",
             L"TLAD/pc/html/www.angelsofdeathonline.com/supportitems.whm", L"TLAD/pc/html/www.uptownriders.net/merch.whm"

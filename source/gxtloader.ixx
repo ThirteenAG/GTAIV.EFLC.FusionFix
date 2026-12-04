@@ -20,14 +20,43 @@ export uint32_t GetHash(const char* str)
 export std::unordered_map<uint32_t, std::wstring> gxtEntries;
 export std::filesystem::path japaneseResourcePath;
 
+void LoadAdditionalIVText(cStringContainer& container, const std::filesystem::path& path)
+{
+    const auto& iv = std::as_const(container.m_missionTables)["IV"];
+    if (!iv || !_dwCurrentEpisode || *_dwCurrentEpisode != 0)
+        return;
+
+    cStringContainer language(KEYTYPE_JENKINS, true, false);
+    if (!language.ReadGXT(path.parent_path() / L"japanese.gxt", false))
+        return;
+
+    std::unordered_map<uint32_t, std::wstring> additions;
+    iv->GetMap(additions);
+
+    // Let the active language file supply keys it already has, including a player's mission text.
+    auto keepOriginal = [&](const auto& table)
+    {
+        for (size_t i = 0; i < table.pKeys->GetNumberOfKeys(); ++i)
+            additions.erase(table.pKeys->GetKeyAsInt(i).first);
+    };
+    keepOriginal(*language.m_mainTable);
+    for (const auto& [name, table] : language.m_missionTables)
+        keepOriginal(*table);
+    gxtEntries.merge(additions);
+}
+
 void LoadCustomGXT(std::filesystem::path& path)
 {
     cStringContainer container(KEYTYPE_JENKINS, true, false);
+    const bool japanese = iequals(path.filename().wstring(), L"japaneseFF.gxt");
     [&]()
     {
         __try
         {
-            container.ReadGXT(path, false);
+            if (!container.ReadGXT(path, false))
+                return;
+            if (japanese)
+                LoadAdditionalIVText(container, path);
             container.m_mainTable->GetMap(gxtEntries);
         }
         __except ((GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION) ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)

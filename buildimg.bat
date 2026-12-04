@@ -10,7 +10,6 @@ popd
 if not "%result%"=="0" exit /b %result%
 
 rem Only supplement the stock episode archive; a replacement archive belongs to the player.
-call :hash IV GTAIV || exit /b 1
 call :hash TLAD TLAD || exit /b 1
 call :hash TBoGT TBOGT
 exit /b %errorlevel%

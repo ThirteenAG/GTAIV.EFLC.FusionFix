@@ -18,11 +18,6 @@
 -rebuild
 -close
 
--create "../../plugins/GTAIV.EFLC.FusionFix/CompleteEdition/Japanese/scripts/IV.Japanese.img" "3" "IMG_VERSION_3_ENCRYPTION_TYPE_NONE"
--importFromDirectory "GTAIV.Japanese"
--rebuild
--close
-
 -create "../../plugins/GTAIV.EFLC.FusionFix/CompleteEdition/Japanese/scripts/TLAD.Japanese.img" "3" "IMG_VERSION_3_ENCRYPTION_TYPE_NONE"
 -importFromDirectory "TLAD.Japanese"
 -rebuild

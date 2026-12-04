@@ -1019,7 +1019,7 @@ inline std::shared_ptr<std::vector<uint8_t>> CreateImgFromFileList(const std::ve
 
 class IMGLoader
 {
-    inline static std::array<std::optional<std::string>, 3> japaneseScriptArchives;
+    inline static std::array<std::optional<std::string>, 2> japaneseScriptArchives;
 
     static std::string JapaneseScriptArchive(const std::filesystem::path& update, const std::filesystem::path& stock)
     {
@@ -1576,15 +1576,14 @@ public:
                                     if (curEp >= 0 && curEp < int32_t(episodicPaths.size()) && contains_subfolder(relativePath, episodicPaths[curEp]))
                                     {
                                         constexpr const char* stock[] = {
-                                            "GTAIV.EFLC.FusionFix/IV/GTAIV.FusionFix.img",
                                             "GTAIV.EFLC.FusionFix/TLAD/TLAD.FusionFix.img",
                                             "GTAIV.EFLC.FusionFix/TBoGT/TBOGT.FusionFix.img"
                                         };
-                                        if (!japaneseResourcePath.empty() && curEp < std::ssize(stock) && iequals(imgPath.substr(8), stock[curEp]))
+                                        if (!japaneseResourcePath.empty() && curEp > 0 && curEp <= std::ssize(stock) && iequals(imgPath.substr(8), stock[curEp - 1]))
                                         {
-                                            auto& archive = japaneseScriptArchives[curEp];
+                                            auto& archive = japaneseScriptArchives[curEp - 1];
                                             if (!archive)
-                                                archive = JapaneseScriptArchive(updatePath, stock[curEp]);
+                                                archive = JapaneseScriptArchive(updatePath, stock[curEp - 1]);
                                             if (!archive->empty())
                                                 CImgManager__addImgFile(archive->data(), 1, -1);
                                         }
