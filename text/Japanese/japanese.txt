@@ -1,12 +1,6 @@
 ﻿[LANG_J]
 日本語
 
-[TLAD_WEB_AOD]
-AOD Stick
-
-[TLAD_WEB_UR]
-UPTOWN RIDERS NAVEL PIERCING
-
 [Raw Input]
 マウスの直接入力
 

@@ -64,5 +64,11 @@ Sélectionnez un réglage de luminosité ci-dessous pour afficher sa mire de cal
 [FF_HDRCAL_SDR]
 Les mires de calibrage des réglages de luminosité apparaissent ici quand la sortie HDR est activée.
 
+[TLAD_WEB_AOD]
+AOD Dildo
+
+[TLAD_WEB_UR]
+UPTOWN RIDERS DOUBLE ENDER
+
 [DUMMY_l11]
 Dummy label.
