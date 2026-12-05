@@ -1,8 +1,6 @@
-"tools\GXTCompiler\gxt.exe" -i "text/americanFF.txt" -o "data/update/common/text/americanFF.gxt" -t "tools/GXTCompiler/tables/iv_table.txt" -h1 -k JENKINS -w1 -m0 || exit /b 1
-"tools\GXTCompiler\gxt.exe" -i "text/frenchFF.txt" -o "data/update/common/text/frenchFF.gxt" -t "tools/GXTCompiler/tables/iv_table.txt" -h1 -k JENKINS -w1 -m0 || exit /b 1
-"tools\GXTCompiler\gxt.exe" -i "text/germanFF.txt" -o "data/update/common/text/germanFF.gxt" -t "tools/GXTCompiler/tables/iv_table.txt" -h1 -k JENKINS -w1 -m0 || exit /b 1
-"tools\GXTCompiler\gxt.exe" -i "text/italianFF.txt" -o "data/update/common/text/italianFF.gxt" -t "tools/GXTCompiler/tables/iv_table.txt" -h1 -k JENKINS -w1 -m0 || exit /b 1
-"tools\GXTCompiler\gxt.exe" -i "text/spanishFF.txt" -o "data/update/common/text/spanishFF.gxt" -t "tools/GXTCompiler/tables/iv_table.txt" -h1 -k JENKINS -w1 -m0 || exit /b 1
+for %%L in (american french german italian spanish) do (
+    "tools\GXTCompiler\gxt.exe" -i "text/%%LFF.txt" -o "data/update/common/text/%%LFF.gxt" -t "tools/GXTCompiler/tables/iv_table.txt" -h1 -k JENKINS -w1 -m0 || exit /b 1
+)
 "tools\GXTCompiler\gxt.exe" -i "text/russianFF.txt" -o "data/update/common/text/russianFF.gxt" -t "tools/GXTCompiler/tables/iv_table_rus_pc.txt" -h1 -k JENKINS -w1 -m0 || exit /b 1
 rem Japanese dialogue uses the high bit on ~z~. Keep the menu and control tags in their original encoding.
 if not exist build mkdir build || exit /b 1
