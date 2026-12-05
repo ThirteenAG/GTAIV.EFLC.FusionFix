@@ -114,6 +114,7 @@ namespace FusionFixGraphicsApi
     struct Options
     {
         Api api = Api::Direct3D9;                       // the player's choice (the stored value, not the one in effect)
+        bool native9Ex = false;
         std::filesystem::path markerFolder;             // the folder of the settings file; empty: no crash guard
         std::wstring markerName;                        // e.g. L"GTAIV.EFLC.FusionFix"
         std::wstring product = L"Fusion Fix";           // the notice's title
@@ -690,6 +691,7 @@ namespace FusionFixGraphicsApi
             bool driverTried = false;
             Create9 systemCreate9 = nullptr;
             Create9Ex systemCreate9Ex = nullptr;
+            SlotHook nativeCreateDevice, nativeReset;
             Create9On12 systemCreate9On12 = nullptr;
             Create9On12Ex systemCreate9On12Ex = nullptr;
             std::filesystem::path marker;
@@ -1558,6 +1560,50 @@ namespace FusionFixGraphicsApi
         // -------------------------------------------------------------------------------------------------------------
         // The imports' replacements
 
+        inline D3DDISPLAYMODEEX FullscreenMode(const D3DPRESENT_PARAMETERS& p)
+        {
+            return { sizeof(D3DDISPLAYMODEEX), p.BackBufferWidth, p.BackBufferHeight, p.FullScreen_RefreshRateInHz,
+                p.BackBufferFormat, D3DSCANLINEORDERING_UNKNOWN };
+        }
+
+        inline HRESULT WINAPI NativeReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* p)
+        {
+            IDirect3DDevice9Ex* ex = nullptr;
+            if (p && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&ex))))
+            {
+                auto mode = FullscreenMode(*p);
+                auto hr = ex->ResetEx(p, p->Windowed ? nullptr : &mode);
+                ex->Release();
+                return hr;
+            }
+            auto original = reinterpret_cast<ResetFn>(Get().nativeReset.Original(device));
+            return original ? original(device, p) : D3DERR_INVALIDCALL;
+        }
+
+        inline HRESULT WINAPI NativeCreateDevice(IDirect3D9* api, UINT adapter, D3DDEVTYPE type, HWND window,
+            DWORD flags, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out)
+        {
+            IDirect3D9Ex* ex = nullptr;
+            if (p && out && SUCCEEDED(api->QueryInterface(IID_PPV_ARGS(&ex))))
+            {
+                auto mode = FullscreenMode(*p);
+                IDirect3DDevice9Ex* device = nullptr;
+                auto hr = ex->CreateDeviceEx(adapter, type, window, flags, p, p->Windowed ? nullptr : &mode, &device);
+                ex->Release();
+                if (SUCCEEDED(hr))
+                {
+                    auto& s = Get();
+                    std::lock_guard lock(s.mutex);
+                    s.nativeReset.Install(device, 16, reinterpret_cast<void*>(&NativeReset));
+                    Log("Created native Direct3D9Ex device");
+                }
+                *out = device;
+                return hr;
+            }
+            auto original = reinterpret_cast<CreateDeviceFn>(Get().nativeCreateDevice.Original(api));
+            return original ? original(api, adapter, type, window, flags, p, out) : D3DERR_INVALIDCALL;
+        }
+
         inline IDirect3D9* WINAPI Direct3DCreate9(UINT sdk)
         {
             auto& s = Get();
@@ -1573,6 +1619,18 @@ namespace FusionFixGraphicsApi
             {
                 if (auto d3d = CreateOn12(sdk))
                     return d3d;
+            }
+            if (s.options.native9Ex && s.status.effective == Api::Direct3D9 && !s.status.systemDxvk && s.systemCreate9Ex)
+            {
+                IDirect3D9Ex* ex = nullptr;
+                if (SUCCEEDED(s.systemCreate9Ex(sdk, &ex)))
+                {
+                    std::lock_guard lock(s.mutex);
+                    s.nativeCreateDevice.Install(ex, 16, reinterpret_cast<void*>(&NativeCreateDevice));
+                    if (s.nativeCreateDevice.Original(ex))
+                        return ex;
+                    ex->Release();
+                }
             }
             return s.systemCreate9 ? s.systemCreate9(sdk) : nullptr;
         }

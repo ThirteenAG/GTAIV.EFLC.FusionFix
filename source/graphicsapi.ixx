@@ -35,6 +35,8 @@ export void InstallGraphicsApi()
     {
         auto& plugin = SettingsPlugin();
         FusionFixGraphicsApi::Options options;
+        wchar_t native9Ex[2]{};
+        options.native9Ex = GetEnvironmentVariableW(L"FUSIONFIX_D3D9EX", native9Ex, 2) == 1 && native9Ex[0] == L'1';
         // The player's choice as stored: State() tells why another API runs
         int32_t wanted = 0;
         asi_settings::detail::ParseInt(plugin.Wanted("MAIN.GraphicsAPI"), wanted);
