@@ -4822,7 +4822,7 @@ public:
             if (discovery.size() != 1 || language.size() != 1)
                 return;
 
-            // The TLAD gang-status script uses the Russian panel dimensions only on CE.
+            // Use the CE Russian layouts for TLAD gang status and TBoGT QUB3D.
             CText::menuTexts[GetHash("FF_TLAD_CERU")] = L"1";
 
             std::array<std::filesystem::path, 2> episodes{ L"TLAD", L"TBoGT" };
