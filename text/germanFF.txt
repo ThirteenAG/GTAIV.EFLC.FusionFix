@@ -64,5 +64,8 @@ Eine Helligkeitseinstellung unten auswählen, um ihr Kalibrierungsbild zu sehen.
 [FF_HDRCAL_SDR]
 Die Kalibrierungsbilder der Helligkeitseinstellungen erscheinen hier, wenn die HDR-Ausgabe aktiv ist.
 
+[LANG_J:CE]
+Japanisch
+
 [DUMMY_l11]
 Dummy label.

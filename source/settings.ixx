@@ -7,6 +7,7 @@ module;
 #include <span>
 #include <deque>
 #include <atomic>
+#include <sstream>
 #include <stdexcept>
 #include <asi_settings/asi_settings.hpp>
 #include <upscaler/graphics_api.h>
@@ -2214,7 +2215,8 @@ private:
         auto prefPattern = hook::pattern("FF 34 FD ? ? ? ? 56 E8 ? ? ? ? 83 C4 08 85 C0 0F 84 ? ? ? ? 47 81 FF");
         legacyExecutable = prefPattern.empty(); // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
         if (legacyExecutable)
-            prefPattern = hook::pattern("8B 04 F5 ? ? ? ? 50 57 E8 ? ? ? ? 83 C4 08 85 C0 74 ? 83 C6 01 81 FE");
+            // The preference lookup continues into the screen-name table after the loop.
+            prefPattern = hook::pattern("8B 04 F5 ? ? ? ? 50 57 E8 ? ? ? ? 83 C4 08 85 C0 74 ? 83 C6 01 81 FE ? ? ? ? 7C ? 33 F6 8B 0C F5");
         auto prefNames = prefPattern.get_first<uint8_t>();
         auto originalNames = reinterpret_cast<MenuPrefs*>(*reinterpret_cast<uintptr_t*>(prefNames + 3) - offsetof(MenuPrefs, name));
         auto originalCount = *reinterpret_cast<uint32_t*>(prefNames + (legacyExecutable ? 26 : 27));
@@ -3175,7 +3177,7 @@ private:
         for (auto& source : menuTextSources)
         {
             auto hash = GetHash(source.key.c_str());
-            if (source.gameText && VanillaHasText(source.key))
+            if (source.gameText && (VanillaHasText(source.key) || (japaneseEpisodesEnabled && gxtEntries.contains(hash))))
                 CText::menuTexts.erase(hash);
             else
                 CText::menuTexts[hash] = ToGameText(source.text());
@@ -4732,9 +4734,119 @@ int32_t __cdecl NATIVE_GET_NUMBER_OF_INSTANCES_OF_STREAMED_SCRIPT(char* name)
 
 class Settings
 {
+    struct EpisodeManifest
+    {
+        std::string data;
+        size_t originalSize = 0;
+    };
+
+    static bool PrepareJapaneseEpisodeManifest(const std::filesystem::path& episode, EpisodeManifest& manifest)
+    {
+        auto root = GetExeModulePath() / episode;
+        if (!std::ifstream(root / L"common/text/japanese.gxt", std::ios::binary) ||
+            !std::ifstream(root / L"common/data/fonts_j.dat", std::ios::binary) ||
+            !std::ifstream(root / L"pc/textures/fonts_j.wtd", std::ios::binary))
+            return false;
+
+        std::ifstream content(root / L"content.dat", std::ios::binary);
+        std::string data{ std::istreambuf_iterator<char>(content), {} };
+        std::istringstream lines(data);
+        if (data.starts_with("\xEF\xBB\xBF"))
+            lines.ignore(3);
+        bool metrics = false, textures = false;
+        for (std::string line; std::getline(lines, line);)
+        {
+            std::istringstream fields(line);
+            std::string type, value;
+            if (!(fields >> type >> value))
+                continue;
+            if (iequals(type, "FONTDATJ"))
+            {
+                if (!iequals(value, "common/data/fonts_j.dat"))
+                    return false;
+                metrics = true;
+            }
+            else if (iequals(type, "FONTTXDJ"))
+            {
+                if (!iequals(value, "pc/textures/fonts_j.wtd"))
+                    return false;
+                textures = true;
+            }
+        }
+        if (data.empty() || content.bad())
+            return false;
+        if (metrics && textures)
+            return true;
+        if (!UAL::AddVirtualFileForOverloadW || !UAL::AddVirtualPathForOverloadW || !UAL::GetOverloadedFilePathW)
+            return false;
+        manifest.originalSize = data.size();
+
+        // Extend the active CE manifest, including any other episode overrides.
+        if (!metrics)
+            data += "\r\nFONTDATJ common/data/fonts_j.dat\r\n";
+        if (!textures)
+            data += "\r\nFONTTXDJ pc/textures/fonts_j.wtd\r\n";
+        manifest.data = std::move(data);
+        return true;
+    }
+
+    static bool RegisterJapaneseEpisodeManifest(const std::filesystem::path& episode, const EpisodeManifest& manifest)
+    {
+        if (manifest.data.empty())
+            return true;
+
+        auto path = GetExeModulePath() / episode / L"content.dat";
+        bool copyOriginal = UAL::GetOverloadedFilePathW(path.c_str(), nullptr, 0);
+        if (!copyOriginal)
+        {
+            // An identity redirect resolves to disk for a stock file. An existing virtual file
+            // takes precedence and still has no physical overload path.
+            if (!UAL::AddVirtualPathForOverloadW(path.c_str(), path.c_str(), INT_MIN))
+                return false;
+            copyOriginal = UAL::GetOverloadedFilePathW(path.c_str(), nullptr, 0);
+        }
+
+        // Overloader appends to virtual files. Keep the original entries only when creating one.
+        size_t offset = copyOriginal ? 0 : manifest.originalSize;
+        auto bytes = reinterpret_cast<const uint8_t*>(manifest.data.data() + offset);
+        return UAL::AddVirtualFileForOverloadW(path.c_str(), bytes, manifest.data.size() - offset, 1000);
+    }
+
 public:
     Settings()
     {
+        FusionFix::onInitEvent() += []()
+        {
+            auto discovery = hook::pattern("80 3D ? ? ? ? 6A 56 8B F1 0F 84 ? ? ? ? 80 3D ? ? ? ? 00 0F 85 ? ? ? ?");
+            auto language = hook::pattern("83 FE 05 75 14 80 3D ? ? ? ? 00 B9 06 00 00 00 B8 01 00 00 00 0F 45 C8");
+            if (discovery.size() != 1 || language.size() != 1)
+                return;
+
+            // The TLAD gang-status script uses the Russian panel dimensions only on CE.
+            CText::menuTexts[GetHash("FF_TLAD_CERU")] = L"1";
+
+            std::array<std::filesystem::path, 2> episodes{ L"TLAD", L"TBoGT" };
+            std::array<EpisodeManifest, 2> manifests;
+            for (size_t i = 0; i < episodes.size(); ++i)
+            {
+                if (!PrepareJapaneseEpisodeManifest(episodes[i], manifests[i]))
+                    return;
+            }
+            for (size_t i = 0; i < episodes.size(); ++i)
+            {
+                if (!RegisterJapaneseEpisodeManifest(episodes[i], manifests[i]))
+                    return;
+            }
+            japaneseEpisodesEnabled = true;
+
+            // CExtraContentManager::BeginEnumerateContent skips both local episodes in Japanese on CE.
+            injector::MakeNOP(discovery.get_first(10), 6, true);
+            injector::MakeNOP(discovery.get_first(23), 6, true);
+
+            // CFrontEnd::ProcessMenuInput uses this count for unlocked installations.
+            injector::WriteMemory<uint8_t>(language.get_first(13), eLANG_JAPANESE + 1, true);
+        };
+
         // The next pause menu starts at the screens' own options, not at a page or another category
         FusionFix::onMenuExitEvent() += []()
         {
@@ -5167,20 +5279,23 @@ public:
             }
 
             {
-                static SafetyHookInline shGetUserLanguage{};
-                auto GetUserLanguage = []() -> int
+                static SafetyHookInline shGetLanguageFromSystemLanguage{};
+                auto GetConfiguredLanguage = []() -> int
                 {
                     auto l = FusionFixSettings.LoadLanguagePref();
                     if (l >= 0)
                         return l;
-                    return shGetUserLanguage.call<int>();
+                    return shGetLanguageFromSystemLanguage.call<int>();
                 };
 
-                auto pattern = find_pattern(
+                auto pattern = find_pattern<2>(
                     "83 EC ? A1 ? ? ? ? 33 C4 89 44 24 ? A1 ? ? ? ? 8B 0D ? ? ? ? 53 55 56 33 ED 57 33 FF 85 C0 0F 45 E8",  // 1.2.0.43, 1.2.0.59
-                    "83 EC 74 A1 ? ? ? ? 33 C4 89 44 24 70 A1 ? ? ? ? 53 55 56 57 33 FF 33 ED 85 C0",                        // 1.2.0.32
-                    "56 33 F6 FF 15 ? ? ? ? 25 FF 03 00 00 83 C0 F9 83 F8 12 77");                                           // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                shGetUserLanguage = safetyhook::create_inline(pattern.get_first(0), static_cast<int(*)()>(GetUserLanguage));
+                    "83 EC 74 A1 ? ? ? ? 33 C4 89 44 24 70 A1 ? ? ? ? 53 55 56 57 33 FF 33 ED 85 C0",                       // 1.2.0.32
+                    "56 33 F6 FF 15 ? ? ? ? 25 FF 03 00 00 83 C0 F9 83 F8 12 77",                                           // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                    "FF 15 ? ? ? ? 80 3D ? ? ? ? 00 B8 05 00 00 00 74 05 B8 06 00 00 00 C3",                                // 1.0.6.1, 1.0.7.1 (Russian)
+                    "FF 15 ? ? ? ? B8 06 00 00 00 C3");                                                                     // 1.0.5.2, 1.0.6.2 (Japanese)
+                if (pattern.size() == 1)
+                    shGetLanguageFromSystemLanguage = safetyhook::create_inline(pattern.get_first(0), static_cast<int(*)()>(GetConfiguredLanguage));
             }
         };
 

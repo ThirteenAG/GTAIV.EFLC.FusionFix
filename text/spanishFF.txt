@@ -64,5 +64,8 @@ Selecciona un ajuste de brillo de abajo para ver su patrón de calibración.
 [FF_HDRCAL_SDR]
 Los patrones de calibración de los ajustes de brillo aparecen aquí cuando la salida HDR está activada.
 
+[LANG_J:CE]
+Japonés
+
 [DUMMY_l11]
 Dummy label.

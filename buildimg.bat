@@ -1,8 +1,9 @@
-md .\data\update\GTAIV.EFLC.FusionFix\IV
-md .\data\update\GTAIV.EFLC.FusionFix\TLAD
-md .\data\update\GTAIV.EFLC.FusionFix\TBOGT
-cd tools
-cd IMGConsole
-fastman92ImgConsole32.exe -script "..\..\data\update\GTAIV.EFLC.FusionFix\cdimagemake.ims"
-cd ..
-cd ..
+@echo off
+setlocal
+set "images=data\update\GTAIV.EFLC.FusionFix"
+for %%D in ("%images%\IV" "%images%\TLAD" "%images%\TBoGT") do if not exist "%%~D" mkdir "%%~D" || exit /b 1
+pushd tools\IMGConsole || exit /b 1
+fastman92ImgConsole32.exe -script "..\..\%images%\cdimagemake.ims"
+set "result=%errorlevel%"
+popd
+exit /b %result%
