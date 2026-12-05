@@ -318,7 +318,7 @@
   "TEMPORAL.FSRSharpness": "FSRのシャープネス",
   "TEMPORAL.FSRSharpness.description": "FSRのシャープ化です。FSRにはFusionFixHubの「グラフィック強化」ページから入手するAMD FSRが必要です。",
   "TEMPORAL.JitterPhases": "ジッターのフェーズ数",
-  "TEMPORAL.JitterPhases.description": "サブピクセル単位のカメラジッターの周期の長さです。DLAAは32以上、ネイティブ解像度のFSRは8以上を使います。",
+  "TEMPORAL.JitterPhases.description": "TAA、DLAA、FSRが順に使うサブピクセル単位のカメラのずらし位置の数です。どのモードでも同じ長さを使います。",
   "TEMPORAL.ObjectMotionVectors": "オブジェクトのモーションベクター",
   "TEMPORAL.ObjectMotionVectors.description": "動いている人物、車両、オブジェクトのモーションベクターです。",
   "TEMPORAL.SkinnedMotionVectors": "スキンメッシュのモーションベクター",
