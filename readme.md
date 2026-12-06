@@ -105,7 +105,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Streetlight Shadows**, what streetlights cast shadows of at night: off like on consoles, scenery, scenery and people, or scenery, people and vehicles
 - **Headlight Shadows**, the headlights of the player's vehicle cast shadows
 - **Vehicle Night Shadows**, vehicles receive shadows from streetlights and other lights at night
-- **Graphics API**, selects between DirectX 9, Vulkan (through [DXVK](https://github.com/doitsujin/dxvk/releases)) and DirectX 12 (through D3D9On12, a custom build); FusionFixHub installs DXVK and D3D9On12 on its Graphics enhancements page. The plugin applies it itself (no `d3d9.cfg`); a start that fails on Vulkan or DirectX 12 falls back to DirectX 9. A ReShade, ENB or dxwrapper `d3d9.dll` stays on top of the chosen API. Requires a restart
+- **Graphics API**, selects between DirectX 9, Vulkan (through [DXVK](https://github.com/doitsujin/dxvk/releases)) and DirectX 12 (through D3D9On12, a custom build); FusionFixHub installs DXVK and D3D9On12 on its Graphics enhancements page. The plugin applies it itself (no `d3d9.cfg`); a start that fails on Vulkan or DirectX 12 falls back to DirectX 9. A ReShade, ENB or dxwrapper `d3d9.dll` stays on top of the chosen API. Requires a restart. On Windows, select DirectX 9 and set the environment variable `FUSIONFIX_D3D9EX=1` before launching to use native Direct3D 9Ex. This can keep the driver shader cache available after Alt+Tab in exclusive fullscreen.
 
 #### Game
 

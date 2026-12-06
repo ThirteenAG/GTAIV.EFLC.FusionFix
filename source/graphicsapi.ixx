@@ -35,8 +35,6 @@ export void InstallGraphicsApi()
     {
         auto& plugin = SettingsPlugin();
         FusionFixGraphicsApi::Options options;
-        wchar_t native9Ex[2]{};
-        options.native9Ex = GetEnvironmentVariableW(L"FUSIONFIX_D3D9EX", native9Ex, 2) == 1 && native9Ex[0] == L'1';
         // The player's choice as stored: State() tells why another API runs
         int32_t wanted = 0;
         asi_settings::detail::ParseInt(plugin.Wanted("MAIN.GraphicsAPI"), wanted);
@@ -72,6 +70,30 @@ export void InstallGraphicsApi()
             // The game starts on this value: the menu doesn't ask for a restart
             CSettings::RestartBaseline("MAIN.GraphicsAPI");
         };
+        wchar_t native9Ex[2]{};
+        if (options.api == FusionFixGraphicsApi::Api::Direct3D9 &&
+            GetEnvironmentVariableW(L"FUSIONFIX_D3D9EX", native9Ex, 2) == 1 && native9Ex[0] == L'1' &&
+            !FusionFixGraphicsApi::OnWine())
+        {
+            auto result = hook::pattern("85 C0 74 0E C6 05 ? ? ? ? 01 C6 05 ? ? ? ? 01 80 3D ? ? ? ? 00");
+            static SafetyHookMid presentStatus;
+            if (result.size() == 1)
+            {
+                static auto presentComplete = reinterpret_cast<uintptr_t>(result.get_first(18));
+                presentStatus = safetyhook::create_mid(result.get_first(4), [](SafetyHookContext& regs)
+                {
+                    // IV's lost-device path clears pending display requests. A 9Ex mode change can still present.
+                    if (regs.eax == S_PRESENT_MODE_CHANGED)
+                    {
+                        regs.eax = D3D_OK;
+                        regs.eip = presentComplete;
+                    }
+                });
+            }
+            options.native9Ex = static_cast<bool>(presentStatus);
+            if (!options.native9Ex)
+                options.callbacks.log("Native D3D9Ex Present hook unavailable. Using classic D3D9.");
+        }
         FusionFixGraphicsApi::Install(options);
     });
 }
