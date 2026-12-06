@@ -135,7 +135,7 @@
   "MAIN.CameraShake.description": "The camera shakes at speed and with explosions.",
   "MAIN.ConfineCursor.description": "Keeps the mouse cursor inside the game window while the game is active, so it can't move to another monitor.",
   "MAIN.Definition.description": "Sharper image, the game's Definition option.",
-  "MAIN.GraphicsAPI.description": "DirectX 9 is the game's own renderer. Vulkan (DXVK) is usually the fastest. DirectX 12 runs the game on D3D9On12 (a custom build). FusionFixHub installs DXVK and D3D9On12 on its Graphics enhancements page. If Vulkan or DirectX 12 fails to start, the next start uses DirectX 9.",
+  "MAIN.GraphicsAPI.description": "DirectX 9 is the game's own renderer. Vulkan (DXVK) is usually the fastest. DirectX 12 runs the game on D3D9On12 (a custom build). FusionFixHub installs DXVK and D3D9On12 on its Graphics enhancements page. If Vulkan or DirectX 12 fails to start, the next start uses DirectX 9. On Windows, DirectX 9Ex can keep the shader cache available after Alt+Tab in exclusive fullscreen.",
   "MAIN.MotionBlur.description": "Strength of the motion blur.",
   "MAIN.RecoilFix": "Recoil Fix",
   "MAIN.RecoilFix.description": "Recoil with keyboard and mouse behaves like with a controller.",

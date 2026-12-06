@@ -377,7 +377,8 @@ namespace StreamingBudget
     void Run()
     {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        const auto& limits = FusionFixGraphicsApi::Running() == FusionFixGraphicsApi::Api::Direct3D9 ? Direct3D9Limits : OtherLimits;
+        auto api = FusionFixGraphicsApi::Running();
+        const auto& limits = (api == FusionFixGraphicsApi::Api::Direct3D9 || api == FusionFixGraphicsApi::Api::Direct3D9Ex) ? Direct3D9Limits : OtherLimits;
 
         float scale = 1.0f;         // Of the budget the streaming needs: cut and raised by the room in the address space
         float content = 1.0f;       // That budget, of the game's own
