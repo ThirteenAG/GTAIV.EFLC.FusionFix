@@ -90,5 +90,8 @@ export void InstallGraphicsApi()
             }
         }
         FusionFixGraphicsApi::Install(options);
+        // The menu checks availability before startup discovers native 9Ex support.
+        plugin.Refresh("MAIN.GraphicsAPI");
+        CSettings::RestartBaseline("MAIN.GraphicsAPI");
     });
 }
