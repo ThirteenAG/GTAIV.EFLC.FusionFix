@@ -747,6 +747,7 @@ namespace EarlyUploads
         Kind kind;
     };
     std::vector<MadeResource> Made;
+    IDirect3DVertexBuffer9* vertices = nullptr;
 
     void Use()
     {
@@ -756,8 +757,12 @@ namespace EarlyUploads
         constexpr UINT nVertices = 0x10000;
         constexpr UINT nStride = sizeof(float) * 3;
         auto device = rage::grcDevice::GetD3DDevice();
-        static IDirect3DVertexBuffer9* vertices = nullptr;      // Managed: outlives a device reset
-        if (vertices || SUCCEEDED(device->CreateVertexBuffer(nVertices * nStride, D3DUSAGE_WRITEONLY, D3DFVF_XYZ, D3DPOOL_MANAGED, &vertices, nullptr)))
+        if (!vertices)
+        {
+            auto pool = FusionFixGraphicsApi::Running() == FusionFixGraphicsApi::Api::Direct3D9Ex ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED;
+            device->CreateVertexBuffer(nVertices * nStride, D3DUSAGE_WRITEONLY, D3DFVF_XYZ, pool, &vertices, nullptr);
+        }
+        if (vertices)
         {
             // Everything changed here is read first and set back through the same device, so what the game remembers of
             // the device's state stays true
@@ -1674,6 +1679,11 @@ public:
 
                     FusionFix::onBeforeReset() += []()
                     {
+                        if (EarlyUploads::vertices && FusionFixGraphicsApi::Running() == FusionFixGraphicsApi::Api::Direct3D9Ex)
+                        {
+                            EarlyUploads::vertices->Release();
+                            EarlyUploads::vertices = nullptr;
+                        }
                         EarlyUploads::nUnlimitedFrames = 30;
                     };
                 }
