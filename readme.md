@@ -81,7 +81,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 #### Display
 
 - **FOV**, adjusts in-game field of view
-- **Language**, switch languages in-game like in previous versions
+- **Language**, switch languages in-game like in previous versions. Complete Edition includes Japanese for GTA IV, The Lost and Damned and The Ballad of Gay Tony. Turn off Skip Menu to see the episode picker at startup.
 - **Definition**, toggle the old fuzzy look from consoles
 - **Console Gamma**, restores contrasted look from consoles
 - **Console Auto Exposure**, restores the stronger auto exposure / eye adaptation effect from consoles
@@ -479,6 +479,8 @@ GTAIV_DIR=C:\Program Files (x86)\Steam\steamapps\common\Grand Theft Auto IV\GTAI
 ```
 
 The build then copies the built `GTAIV.EFLC.FusionFix.asi` into the `plugins` folder of that game folder, replacing the plugin that is already installed there, and debugging launches `GTAIV.exe` from there. The `.env` file is ignored by git. Without it, nothing is copied.
+
+GTA IV uses the Japanese text additions in `update/common/text/japaneseFF.gxt` and the mail script in its usual FusionFix archive. The Japanese episode text and fonts load from the usual TLAD and TBoGT paths under `update`. The Complete Edition menu labels are included in the FusionFix language files. The episode scripts are included in the regular TLAD and TBoGT FusionFix archives. To rebuild the bundled resources, run `buildgxt.bat`, `buildwtd.bat` and `buildimg.bat` from the repository root.
 
 # Reporting more issues
 

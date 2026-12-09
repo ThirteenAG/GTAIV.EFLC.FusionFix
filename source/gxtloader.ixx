@@ -18,15 +18,55 @@ export uint32_t GetHash(const char* str)
 }
 
 export std::unordered_map<uint32_t, std::wstring> gxtEntries;
+export bool japaneseEpisodesEnabled = false;
 
-void LoadCustomGXT(std::filesystem::path& path)
+void LoadAdditionalIVText(cStringContainer& container, const std::filesystem::path& path)
+{
+    const auto& iv = std::as_const(container.m_missionTables)["IV"];
+    if (!iv || !_dwCurrentEpisode || *_dwCurrentEpisode != 0)
+        return;
+
+    cStringContainer language(KEYTYPE_JENKINS, true, false);
+    if (!language.ReadGXT(path.parent_path() / L"japanese.gxt", false))
+        return;
+
+    std::unordered_map<uint32_t, std::wstring> additions;
+    iv->GetMap(additions);
+
+    // Let the active language file supply keys it already has, including a player's mission text.
+    auto keepOriginal = [&](const auto& table)
+    {
+        for (size_t i = 0; i < table.pKeys->GetNumberOfKeys(); ++i)
+            additions.erase(table.pKeys->GetKeyAsInt(i).first);
+    };
+    keepOriginal(*language.m_mainTable);
+    for (const auto& [name, table] : language.m_missionTables)
+        keepOriginal(*table);
+    gxtEntries.merge(additions);
+}
+
+void LoadCustomGXT(std::filesystem::path& path, bool fusionFix)
 {
     cStringContainer container(KEYTYPE_JENKINS, true, false);
+    std::unordered_map<uint32_t, std::wstring> ceLabels;
+    const bool japanese = iequals(path.filename().wstring(), L"japaneseFF.gxt");
     [&]()
     {
         __try
         {
-            container.ReadGXT(path, false);
+            if (!container.ReadGXT(path, false))
+                return;
+            if (fusionFix && japaneseEpisodesEnabled)
+            {
+                if (const auto& ce = std::as_const(container.m_missionTables)["CE"])
+                {
+                    // Keep earlier custom GXT overrides ahead of the CE fallback labels.
+                    ce->GetMap(ceLabels);
+                    gxtEntries.merge(ceLabels);
+                }
+            }
+            if (japanese)
+                LoadAdditionalIVText(container, path);
             container.m_mainTable->GetMap(gxtEntries);
         }
         __except ((GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION) ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
@@ -54,7 +94,7 @@ char* __fastcall sub_8C5D70(void* _this, void* edx, int a2, char* a3, char a4)
         t = t.substr(t.find_last_of("/\\") + 1);
         t.insert(t.find_last_of('.'), it);
         auto filePath = GetModulePath(GetModuleHandleW(NULL)).parent_path() / "common" / "text" / t;
-        LoadCustomGXT(filePath);
+        LoadCustomGXT(filePath, it == "FF");
     }
 
     return ret;

@@ -64,5 +64,8 @@ Sélectionnez un réglage de luminosité ci-dessous pour afficher sa mire de cal
 [FF_HDRCAL_SDR]
 Les mires de calibrage des réglages de luminosité apparaissent ici quand la sortie HDR est activée.
 
+[LANG_J:CE]
+Japonais
+
 [DUMMY_l11]
 Dummy label.

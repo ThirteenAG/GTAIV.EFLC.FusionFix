@@ -64,5 +64,2496 @@
 [FF_HDRCAL_SDR]
 HDR出力がオンのとき、明るさの設定のキャリブレーション画面がここに表示されます。
 
+[LANG_J:CE]
+日本語
+
+[Raw Input:CE]
+マウスの直接入力
+
+{ Additional text for the base IV campaign. }
+[#7010A3BA:IV]
+ALICE COOPERのGo To Hellでした。
+
+[#5EE70167:IV]
+BLONDE ACID CULTのCalypsoでした。
+
+[#90A9E4EC:IV]
+BLONDE ACID CULTのShake It Looseでした。
+
+[#0B73DA82:IV]
+FREE BLOODのQuick And Painfulでした。
+
+[#3D35BE05:IV]
+THE CARPSのPorgie & Bess (Big Booty Girls)でした。
+
+[#281793C9:IV]
+THE CARPSのVeronica Belmontでした。
+
+[#59E0775A:IV]
+THE JANE SHERMANSのI Walk Aloneでした。
+
+[#FD6A3DEB:IV]
+MAGIC DIRTのGet Ready To Dieでした。
+
+[#CABA588C:IV]
+BRAZILIAN GIRLSのNouveau Americainでした。
+
+[#D9D476C0:IV]
+TK WEBB & THE VISIONSのShameでした。
+
+[#D0F9EB6F:IV]
+FREELANDのBorderlineでした。
+
+[#4C57E229:IV]
+SCISSORS FOR LEFTYのConsumption Junctionでした。
+
+[#3EA546C4:IV]
+THE SOFT PACKのNightlifeでした。
+
+[#2DCCA513:IV]
+JAPANTHERのRadical Businessmanでした。
+
+[#282199BD:IV]
+FOXYLANEのSame Shirtでした。
+
+[#E3BA10F3:IV]
+FOXYLANEのCommandでした。
+
+[#561A75A6:IV]
+MONOTONIXのBody Languageでした。
+
+[#31422BF6:IV]
+STYXのRenegadeでした。
+
+[#21948C9B:IV]
+LYNYRD SKYNYRDのSaturday Night Specialでした。
+
+[#9E8E869D:IV]
+STEPPENWOLFのRide With Meでした。
+
+[#2911A545:IV]
+THE JAMES GANGのFunk #49でした。
+
+[#F744C1B0:IV]
+AEROSMITHのLord Of The Thighsでした。
+
+[#1582FE2C:IV]
+DEEP PURPLEのHighway Starでした。
+
+[#E3C11AA9:IV]
+FOGHATのDrivin' Wheelでした。
+
+[#9C5B0BDE:IV]
+NAZARETHのHair Of The Dogでした。
+
+[#AABDA8A3:IV]
+TUBEWAY ARMYのBombersでした。
+
+[#96C280A9:IV]
+NAZARETHのChangin' Timesでした。
+
+[#B509BD37:IV]
+BLACK OAK ARKANSASのHot and Nastyでした。
+
+[#EF892E9D:IV]
+BON JOVIのWanted Dead Or Aliveでした。
+
+[#02EF5569:IV]
+BREAKWATERのRelease The Beastでした。
+
+[#12ECF564:IV]
+NEW YORK DOLLSのPrivate Worldでした。
+
+[#213891FF:IV]
+THE DOOBIE BROTHERSのLong Train Runningでした。
+
+[#363ABC03:IV]
+THE EDGAR WINTER GROUPのFree Rideでした。
+
+[#448B58A4:IV]
+WARREN ZEVONのLawyers, Guns and Moneyでした。
+
+[#3A3A43FE:IV]
+PYTHON LEE JACKSON Feat. ROD STEWARTのIn A Broken Dreamでした。
+
+[#4F656E54:IV]
+RARE EARTHの(I Know) I'm Losing Youでした。
+
+[#5DB40AF1:IV]
+ROBIN TROWERのDay Of The Eagleでした。
+
+[#710A319D:IV]
+BILLY SQUIERのThe Strokeでした。
+
+[#830F56B3:IV]
+TED NUGENTのHey Babyでした。
+
+[#9C648961:IV]
+THE CULTのBorn To Be Wildでした。
+
+[#678B9FAC:IV]
+LOVE AND ROCKETSのMotorcycleでした。
+
+[#70D5B240:IV]
+MOTORHEADのAce Of Spadesでした。
+
+[#1DC60C22:IV]
+IRON MAIDENのThe Trooperでした。
+
+[#281420BE:IV]
+MOTLEY CRUEのWild Sideでした。
+
+[#10DC724F:IV]
+MOTLEY CRUEのKickstart My Heartでした。
+
+[#225C154A:IV]
+SAXONのWheels Of Steelでした。
+
+[#519C7982:IV]
+JUDAS PRIESTのBreaking The Lawでした。
+
+[#26E62416:IV]
+THE DOOBIE BROTHERSのChina Groveでした。
+
+[#F3EEBE2C:IV]
+KUDUのGive Me Your Headでした。
+
+[#E3821D53:IV]
+TAME IMPALAのHalf Full Glass Of Wineでした。
+
+[#10647717:IV]
+THE BRONXのKnifemanでした。
+
+[#FED2D3F4:IV]
+GAME REBELLIONのDance Girl (GTA MIX)でした。
+
+[#0860670B:IV]
+THE YELLINGのBlood On The Stepsでした。
+
+[#F6ACC3A4:IV]
+LOU REEDのViciousでした。
+
+[#C3D15DEE:IV]
+TERMANOLOGYのHere In Liberty Cityでした。
+
+[#B100B84D:IV]
+FREEWAYのCar Jackでした。
+
+[#2DE82A62:IV]
+SAIGONのSpitでした。
+
+[#201E8ECF:IV]
+SKYZOOのThe Chase Is Onでした。
+
+[#615B1147:IV]
+CONSEQUENCEのI Hear Footstepsでした。
+
+[#539075B2:IV]
+TALIB KWELIのMy Favorite Songでした。
+
+[#84C3D818:IV]
+AT THE GATESのSlaughter Of The Soulでした。
+
+[#7275B37C:IV]
+DRIVE BY AUDIOのJailbaitでした。
+
+[#9C9E87D1:IV]
+CELTIC FROSTのInner Sanctum でした。
+
+[#95DB7A47:IV]
+ENTOMBEDのDrownedでした。
+
+[#1B0E849F:IV]
+SEPULTURAのDead Embryonic Cellsでした。
+
+[#15B579F9:IV]
+DEICIDEのDead By Dawnでした。
+
+[#385BBC29:IV]
+CANNIBAL CORPSEのI Cum Bloodでした。
+
+[#94D8F522:IV]
+KREATORのAwakening Of The Godsでした。
+
+[#85A456B9:IV]
+TERRORIZERのFear Of Napalmでした。
+
+[#BB774262:IV]
+ROD STEWARTのEvery Picture Tells A Storyでした。
+
+[#E7D71B25:IV]
+KILL MEMORY CRASHのHell On Wheelsでした
+
+[#0C9564A1:IV]
+KREEPSのThe Hungerでした
+
+[#0D9E675B:IV]
+BUSTA RHYMES FEAT. RON BROWZのArab Moneyでした
+
+[#FBD3C3C6:IV]
+BUSTA RHYMES FEAT. YOUNG JEEZY & JADAKISSのConglomerateでした
+
+[#F1AEAF7C:IV]
+T.I. FEAT. SWIZZ BEATZのSwing Ya Ragでした
+
+[#DF690AF1:IV]
+RON BROWZのJumping Out The Windowでした
+
+[#435FD2D1:IV]
+DJ KHALED FEAT. KANYE WEST & T-PAINのGo Hardでした
+
+[#26CE19AE:IV]
+KARDINAL OFFISHALL FEAT. AKON & SEAN PAULのDangerous (Remix)でした
+
+[#540C742A:IV]
+JOHN LEGEND FEAT ANDRE 3000のGreen Lightでした
+
+[#5F888B2E:IV]
+KANYE WESTのLove Lockdownでした
+
+[#8D46E6AA:IV]
+B.O.BのAuto-Tuneでした
+
+[#9CAEDCEA:IV]
+Zit! Spotted VIBE PLACEHOLDER MIX
+
+[#C7EA3358:IV]
+Zit! Spotted ELECTRO CHOC PLACEHOLDER MIX
+
+[#DD825E8C:IV]
+Zit! Spotted SJS PLACEHOLDER MIX
+
+[#0CCA3D1B:IV]
+Zit! Spotted THE STUDIO PLACEHOLDER MIX
+
+[#F73011E7:IV]
+CLUB NOUVEAUのLean On Meでした。
+
+[#2CC6FBE4:IV]
+CULTURE CLUBのTime (Clock Of The Heart)でした。
+
+[#AB61F728:IV]
+HAMILTON BOHANNONのLet's Start The Danceでした。
+
+[#B83F90FB:IV]
+PEACHES & HERBのFuntimeでした。
+
+[#CF85BF87:IV]
+CANDI STATONのYoung Hearts Run Freeでした。
+
+[#DCB259E0:IV]
+THE O'JAYSのI Love Musicでした。
+
+[#F1F38462:IV]
+VICKI SUE ROBINSONのTurn The Beat Aroundでした。
+
+[#ED317ACA:IV]
+A TASTE OF HONEYのBoogie Oogie Oogieでした。
+
+[#AA3B58DB:IV]
+GLORIA GAYNORのNever Can Say Goodbyeでした。
+
+[#DF5EC321:IV]
+SISTER SLEDGEのHe's The Greatest Dancerでした。
+
+[#918AA77A:IV]
+CHANGEのA Lover's Holidayでした。
+
+[#2597CFAE:IV]
+THE FATBACK BANDの(Are You Ready) Do The Bus Stopでした。
+
+[#CF4C2318:IV]
+SYLVESTERのI Need Youでした。
+
+[#080C1497:IV]
+STEPHANIE MILLSのPut Your Body In Itでした。
+
+[#32BC69F7:IV]
+PATRICK COWLEYのMenergyでした。
+
+[#6ABD59F8:IV]
+THE TRAMMPSのDisco Infernoでした。
+
+[#1C583D2F:IV]
+DAN HARTMANのRelight My Fireでした。
+
+[#5103A685:IV]
+CHICのEverybody Danceでした。
+
+[#EABDD8E3:IV]
+CHICのMy Forbidden Loverでした。
+
+[#3261E82E:IV]
+PEACHES & HERBのShake Your Groove Thingでした。
+
+[#5899349C:IV]
+ALICIA BRIDGESのI Love The Nightlife (Disco Round)でした。
+
+[#0F3321D1:IV]
+GQのDisco Nights (Rock-Freak)でした。
+
+[#612F4484:IV]
+MICHAEL ZAGER BANDのLet's All Chantでした。
+
+[#B79B715B:IV]
+ELVIS CRESPOのSuavementeでした。
+
+[#9498AA0E:IV]
+FULANITOのGuallandoでした。
+
+[#87030EE3:IV]
+DON OMARのVirtual Divaでした。
+
+[#A35DC798:IV]
+WISIN Y YANDELのMe Estás Tentandoでした。
+
+[#1ECC45CF:IV]
+MACHINEのThere But For The Grace Of God Go Iでした。
+
+[#101C286B:IV]
+CREME D' COCOAのDoin' The Dogでした。
+
+[#2254CCDC:IV]
+RUFUS & CHAKA KHANのAny Loveでした。
+
+[#DF06C7FC:IV]
+DAVID MORALES WITH LEA-LORIENのHow Would U Feel でした。
+
+[#D09FAB2E:IV]
+STEVE MAC VS. MOSQUITO FEAT. STEVE SMITHのLovin' You More (That Big Track) (Freemasons Vocal Club Mix)でした。
+
+[#8550139C:IV]
+STONEBRIDGE FEAT. THERESEのPut 'Em High (JJ's Club Mix)でした。
+
+[#950FB317:IV]
+MARLYのYou Never Know (Morjac Extended Mix)でした。
+
+[#86B9166A:IV]
+SHAPE UK & CHICのLola's Themeでした。
+
+[#F902FAFC:IV]
+FREEMASONS FEAT. AMANDA WILSONのLove On My Mindでした。
+
+[#DC35C162:IV]
+SOULSEARCHERのCan't Get Enoughでした。
+
+[#CC492189:IV]
+MICHAEL GRAYのThe Weekendでした。
+
+[#31446B82:IV]
+J MAJIK & WICKAMANのCrazy World (Fonzerelli Remix)でした。
+
+[#21FACCEF:IV]
+BOOTY LUVのBoogie 2Nite (Seamus Haji Big Love Mix)でした。
+
+[#0ABD25D0:IV]
+HOOK N SLINGのThe Best Thingでした。
+
+[#1890C177:IV]
+ERIC PRYDZのPjanoo (Club Mix)でした。
+
+[#3C4D88F0:IV]
+MAJOR LAZER FEAT. LEFTSIDE & SUPAHYPEのJump Upでした。
+
+[#BD3F0AD9:IV]
+DANIEL HAAKSMAN FEAT. MC MILTINHOのKid Congaでした。
+
+[#D3653725:IV]
+BOY 8-BITのA City Under Siegeでした。
+
+[#E0C2D1E0:IV]
+CROOKERS FEAT. KARDINALL OFFISHALL & CARLA-MARIEのPut Your Hands On Me (A Capella)でした。
+
+[#F6EFFE3A:IV]
+THE CHEMICAL BROTHERSのNude Nightでした。
+
+[#070B1DF0:IV]
+CROOKERS FEAT. SOLOのBad Menでした。
+
+[#19334240:IV]
+MIIKE SNOWのAnimal (A Capella)でした。
+
+[#BA1682E0:IV]
+JAHCOOZIのWatching You (Oliver $ Remix)でした。
+
+[#CD54A95C:IV]
+CROOKERSのBoxerでした。
+
+[#70656F7F:IV]
+SONICCのStickin'でした。
+
+[#7E910BDA:IV]
+BLACK NOISEのKnock You Out (Andy George Remix)でした。
+
+[#A2AF5416:IV]
+MIXHELL FEAT. JEN LASHER & OH SNAPのBoom Da (Crookers Remix)でした。
+
+[#B261F37B:IV]
+CROOKERS FEAT. KELISのNo Securityでした。
+
+[T1_NAME_82:IV]
+Zit!
+
+[T182_1:IV]
+申し訳ございません。ZiT!ではお探しの曲名が見つかりませんでした。
+
+[T182_2:IV]
+MILES DAVISのMoveでした。
+
+[T182_3:IV]
+ART BLAKEY AND THE JAZZ MESSENGERSのMoanin'でした。
+
+[T182_4:IV]
+CHARLIE PARKERのNight & Dayでした。
+
+[T182_5:IV]
+DIZZY GILLESPIEのWhisper Notでした。
+
+[T182_6:IV]
+SONNY ROLLINSのSt Thomasでした。
+
+[T182_7:IV]
+CHET BAKERのLet's Get Lostでした。
+
+[T182_8:IV]
+JOHN COLTRANEのGiant Stepsでした。
+
+[T182_9:IV]
+COUNT BASIEのApril In Parisでした。
+
+[T182_10:IV]
+ROY HAYNESのSnap Crackleでした。
+
+[T182_11:IV]
+DUKE ELLINGTONのTake the 'A' Trainでした。
+
+[T182_12:IV]
+BILLY COBHAMのStratusでした。
+
+[T182_13:IV]
+TOM SCOTT AND THE L.A. EXPRESSのSneakin' In The Backでした。
+
+[T182_14:IV]
+DAVID AXELRODのHoly Thursdayでした。
+
+[T182_15:IV]
+DAVID MCCALLUMのThe Edgeでした。
+
+[T182_16:IV]
+ALEKSANDER MALISZEWSKIのPokusaでした。
+
+[T182_17:IV]
+RYO KAWASAKI (川崎燎)のRaisinsでした。
+
+[T182_18:IV]
+GONGのHeavy Tuneでした。
+
+[T182_19:IV]
+MARC MOULINのStompでした。
+
+[T182_20:IV]
+GROVER WASHINGTON, JRのKnuckleheadでした。
+
+[T182_21:IV]
+ROY AYERSのFunk In The Holeでした。
+
+[T182_22:IV]
+THE WHOのThe Seekerでした。
+
+[T182_23:IV]
+PHILIP GLASSのPruit Igoeでした。
+
+[T182_24:IV]
+STYLES PのWhat's the problemでした。
+
+[T182_25:IV]
+CREATIVE SOURCEのWho Is He And What Is He To Youでした。
+
+[T182_26:IV]
+MANDRILLのLivin' It Upでした。
+
+[T182_27:IV]
+THE O'JAYSのGive The People What They Wantでした。
+
+[T182_29:IV]
+MANU DIBANGOのNew Bellでした。
+
+[T182_30:IV]
+RAMPのDaylightでした。
+
+[T182_31:IV]
+THE METERSのJust Kissed My Babyでした。
+
+[T182_32:IV]
+FELA KUTIのSorrow, Tears & Bloodでした。
+
+[T182_34:IV]
+FEMI KUTIのTruth Don Dieでした。
+
+[T182_35:IV]
+LONNIE LISTON SMITHのA Chance For Peaceでした。
+
+[T182_36:IV]
+UNCLE MURDAのAnybody Can Get Itでした。
+
+[T182_37:IV]
+FELA KUTIのZombieでした。
+
+[T182_38:IV]
+MAXIMUM PENALTYのAll Your Boyzでした。
+
+[T182_39:IV]
+BAD BRAINSのRight Brigadeでした。
+
+[T182_40:IV]
+SHEER TERRORのJust Can't Hate Enough LIVEでした。
+
+[T182_42:IV]
+SICK OF IT ALLのInjustice Systemでした。
+
+[T182_44:IV]
+UNDERDOGのBack To Backでした。
+
+[T182_45:IV]
+AGNOSTIC FRONTのVictim In Painでした。
+
+[T182_46:IV]
+MURPHY'S LAWのA Day In The Lifeでした。
+
+[T182_47:IV]
+KILLING TIMEのTell Taleでした。
+
+[T182_48:IV]
+CERRONEのSupernatureでした。
+
+[T182_49:IV]
+GINO SOCCIOのDancerでした。
+
+[T182_50:IV]
+RAINBOW BROWNのTill You Surrenderでした。
+
+[T182_51:IV]
+HARRY THUMANNのUnderwaterでした。
+
+[T182_52:IV]
+ELECTRIK FUNKのOn A Journeyでした。
+
+[T182_53:IV]
+DON RAYのStanding In The Rainでした。
+
+[T182_54:IV]
+PETER BROWNのBurning Love Breakdownでした。
+
+[T182_55:IV]
+SKATT BROS.のWalk The Nightでした。
+
+[T182_56:IV]
+SUZY QのGet On Up And Do It Againでした。
+
+[T182_58:IV]
+JEAN MICHEL JARREのOxygene Pt.4でした。
+
+[T182_59:IV]
+RAY LYNCHのThe Oh Of Pleasureでした。
+
+[T182_60:IV]
+STEVE ROACHのArrivalでした。
+
+[T182_62:IV]
+APHEX TWINのSelected Ambient Works Vol. II (DISC2の5曲目)でした。
+
+[T182_63:IV]
+TANGERINE DREAMのRemote Viewingでした。
+
+[T182_65:IV]
+Global Communicationの5:23でした。
+
+[T182_66:IV]
+BOB MARLEY & THE WAILERS AND DAMIAN MARLEYのStand Up Jamrockでした。
+
+[T182_67:IV]
+BOB MARLEY & THE WAILERSのWake Up And Liveでした。
+
+[T182_68:IV]
+BOB MARLEY & THE WAILERSのRebel Music (3 O'clock Roadblock)でした。
+
+[T182_69:IV]
+BOB MARLEY & THE WAILERSのSo Much Trouble In The Worldでした。
+
+[T182_70:IV]
+STEPHEN MARLEYのChase Demでした。
+
+[T182_71:IV]
+BOB MARLEY & THE WAILERSのRat Raceでした。
+
+[T182_72:IV]
+BOB MARLEY & THE WAILERSのPimper's Paradiseでした。
+
+[T182_73:IV]
+BOB MARLEY & THE WAILERSのConcrete Jungleでした。
+
+[T182_74:IV]
+SOS BANDのJust Be Good To Meでした。
+
+[T182_75:IV]
+RAHEEM DEVAUGHNのYouでした。
+
+[T182_76:IV]
+CASSIEのMe & Uでした。
+
+[T182_77:IV]
+JODECIのFreek'n Youでした。
+
+[T182_78:IV]
+MINNIE RIPERTONのInside My Loveでした。
+
+[T182_79:IV]
+DRU HILLのIn My Bed (So So Def Mix)でした。
+
+[T182_80:IV]
+THE ISLEY BROTHERSのFootsteps In The Darkでした。
+
+[T182_81:IV]
+JILL SCOTTのGoldenでした。
+
+[T182_82:IV]
+FREDDIE JACKSONのHave You Ever Loved Somebodyでした。
+
+[T182_83:IV]
+ALEXANDER O'NEALのCriticizeでした。
+
+[T182_84:IV]
+MARVIN GAYEのInner City Blues (Make Me Wanna Holler)でした。
+
+[T182_85:IV]
+GINUWINEのPonyでした。
+
+[T182_86:IV]
+BARRY WHITEのIt's Only Love Doing Its Thingでした。
+
+[T182_88:IV]
+LOOSE ENDSのHangin' On A String (Contemplating)でした。
+
+[T182_89:IV]
+SERYOGAのThe Invasionでした。
+
+[T182_90:IV]
+CJのI Want Youでした。
+
+[T182_91:IV]
+R. KELLYのBump N' Grindでした。
+
+[T182_92:IV]
+LCD SOUNDSYSTEMのGet Innocuous!でした。
+
+[T182_93:IV]
+THE BOGGSのArm In Arm (Shy Child Remix)でした。
+
+[T182_94:IV]
+HUMMINGBIRDのYou Can't Hideでした。
+
+[T182_95:IV]
+LES SAVY FAVのRaging In The Plague Ageでした。
+
+[T182_96:IV]
+BUSTA RHYMESのWhere's My Moneyでした。
+
+[T182_97:IV]
+UNKLEのMayday (Featuring Duke Spirit)でした。
+
+[T182_98:IV]
+TOM VEKのOne Horse Raceでした。
+
+[T182_99:IV]
+CHEESEBURGERのCocaineでした。
+
+[T182_100:IV]
+THE PISTOLASのTake It With A Kissでした。
+
+[T182_101:IV]
+WHITEYのWrap It Upでした。
+
+[T182_102:IV]
+!!!のYadnus (Still Going To The Roadhouse Mix)でした。
+
+[T182_104:IV]
+QUEENのOne Visionでした。
+
+[T182_105:IV]
+HEARTのStraight Onでした。
+
+[T182_107:IV]
+JOE WALSHのRocky Mountain Wayでした。
+
+[T182_108:IV]
+ELTON JOHNのStreet Kidsでした。
+
+[T182_109:IV]
+THE BLACK CROWESのRemedyでした。
+
+[T182_111:IV]
+IGGY POPのI Wanna Be Your Dogでした。
+
+[T182_113:IV]
+GENESISのMamaでした。
+
+[T182_114:IV]
+BOB SEGER & THE SILVER BULLET BANDのHer Strutでした。
+
+[T182_115:IV]
+ZZ TOPのThugでした。
+
+[T182_116:IV]
+WARのGalaxyでした。
+
+[T182_117:IV]
+GODLEY & CREMEのCryでした。
+
+[T182_118:IV]
+HELLOのNew York Grooveでした。
+
+[T182_120:IV]
+THE SISTERS OF MERCYのDominion / Mother Russiaでした。
+
+[T182_121:IV]
+Q LAZZARUSのGoodbye Horsesでした。
+
+[T182_123:IV]
+STEVE MARRIOTT'S SCRUBBERSのCocaineでした。
+
+[T182_124:IV]
+THIN LIZZYのJailbreakでした。
+
+[T182_125:IV]
+R.E.M.のTurn You Inside Outでした。
+
+[T182_126:IV]
+GOLDFRAPPのOoh La Laでした。
+
+[T182_127:IV]
+RICK JAMESのCome Into My Lifeでした。
+
+[T182_128:IV]
+MYSTIKALのShake Ya Assでした。
+
+[T182_137:IV]
+DON OMARのSalio El Solでした。
+
+[T182_138:IV]
+HECTOR EL FATHERのMaldadesでした。
+
+[T182_139:IV]
+TITO EL BAMBINOのSiente El Boom (Remix)でした。
+
+[T182_140:IV]
+WISIN Y YANDELのSexy Movimientoでした。
+
+[T182_141:IV]
+CALLE 13のAtrevete-te-teでした。
+
+[T182_142:IV]
+DADDY YANKEEのImpactoでした。
+
+[T182_143:IV]
+VOLTIOのPonmelaでした。
+
+[T182_145:IV]
+LLOYDのGet It Shawtyでした。
+
+[T182_146:IV]
+NE-YOのBecause Of Youでした。
+
+[T182_151:IV]
+GET SHAKESのDisneyland Part 1でした。
+
+[T182_152:IV]
+DELUKAのSleep Is Impossibleでした。
+
+[T182_153:IV]
+BOBBY KONDERSのIntroでした。
+
+[T182_154:IV]
+BURRO BANTONのBadder Den Demでした。
+
+[T182_155:IV]
+CHOPPA CHOPのSet It Offでした。
+
+[T182_156:IV]
+MAVADOのReal Mckoyでした。
+
+[T182_157:IV]
+JABBAのRaise It Upでした。
+
+[T182_158:IV]
+BUNJI GARLINのBrrrtでした。
+
+[T182_159:IV]
+RICHIE SPICEのYouth Dem Coldでした。
+
+[T182_160:IV]
+CHUCK FENDAのAll About Da Weedでした。
+
+[T182_161:IV]
+CHEZIDEKのCall Pon Demでした。
+
+[T182_162:IV]
+MAVADOのLast Nightでした。
+
+[T182_163:IV]
+SPRAGGA BENZのDa Orderでした。
+
+[T182_164:IV]
+BOUNTY KILLERのBullet Proof Skinでした。
+
+[T182_165:IV]
+SHAGGYのChurch Heathenでした。
+
+[T182_166:IV]
+MUNGAのNo Fraid Aでした。
+
+[T182_167:IV]
+BUJU BANTONのDriver Aでした。
+
+[T182_168:IV]
+PADDED CELLのSignal Failureでした。
+
+[T182_169:IV]
+BLACK DEVIL DISCO CLUBのThe Devil In Us (Dub)でした。
+
+[T182_170:IV]
+ONE + ONEのNo Pressure (Deadmau5 Remix)でした。
+
+[T182_171:IV]
+ALEX GOPHERのBrain Leech (Bugged Mind Remix)でした。
+
+[T182_172:IV]
+K.I.M.のB.T.T.T.T.R.Y. (Bag Raiders Remix)でした。
+
+[T182_173:IV]
+SIMIAN MOBILE DISCOのTits & Acidでした。
+
+[T182_174:IV]
+NITZER EBBのLet Your Body Learnでした。
+
+[T182_175:IV]
+KAVINSKYのTestarossa (Sebastian Remix)でした。
+
+[T182_176:IV]
+CHRIS LAKE VS DEADMAU5のI Thought Inside Out (Original Mix)でした。
+
+[T182_177:IV]
+BOYS NOIZEの& Downでした。
+
+[T182_178:IV]
+JUSTICEのWaters Of Nazarethでした。
+
+[T182_179:IV]
+KILLING JOKEのTurn To Redでした。
+
+[T182_180:IV]
+PLAYGROUPのMake It Happen (Instrumental)でした。
+
+[T182_181:IV]
+LIQUID LIQUIDのOptimoでした。
+
+[T182_182:IV]
+BOB MARLEY & THE WAILERSのSatisfy My Soulでした。
+
+[T182_183:IV]
+GREENSKEEPERSのVagabondでした。
+
+[T182_184:IV]
+JULIETTE AND THE LICKSのInside The Cage (David Gilmour Girls Remix)でした。
+
+[T182_185:IV]
+MAINOのGet Away Driverでした。
+
+[T182_186:IV]
+RED CAFEのStick'mでした。
+
+[T182_187:IV]
+TRU LIFEのWet 'em Upでした。
+
+[T182_188:IV]
+JOHNNY POLYGONのPrice On Your Headでした。
+
+[T182_190:IV]
+GROUP HOMEのSupa Starでした。
+
+[T182_192:IV]
+SPECIAL EDのI Got It Madeでした。
+
+[T182_193:IV]
+JERU THE DAMAJAのD. Originalでした。
+
+[T182_195:IV]
+MC LYTEのCha Cha Chaでした。
+
+[T182_196:IV]
+AUDIO 2のTop Billin'でした。
+
+[T182_197:IV]
+STETSASONICのGo Stetsa 1でした。
+
+[T182_198:IV]
+T LA ROCK & JAZZY JAYのIt's Yoursでした。
+
+[T182_199:IV]
+GANG STARRのWho's Gonna Take The Weight?でした。
+
+[T182_200:IV]
+MAIN SOURCEのLive At The Barbequeでした。
+
+[T182_201:IV]
+THE BLACK KEYSのStrange Timesでした。
+
+[T182_202:IV]
+TEENAGERのPonyでした。
+
+[T182_203:IV]
+WHITE LIGHT PARADEのRiot In The Cityでした。
+
+[T182_204:IV]
+THE VIRGINSのOne Week Of Dangerでした。
+
+[T182_205:IV]
+SWIZZ BEATZのTop Downでした。
+
+[T182_206:IV]
+NASのWar Is Necessaryでした。
+
+[T182_207:IV]
+KANYE WEST FEAT. DWELEのFlashing Lightsでした。
+
+[T182_208:IV]
+JOELL ORTIZのHip-Hop (Remix Feat. Jadakiss & Saigon)でした。
+
+[T182_210:IV]
+MOBB DEEPのDirty New Yorkerでした。
+
+[T182_211:IV]
+GHOSTFACE KILLAH FEAT. KID CAPRIのWe Celebrateでした。
+
+[T182_212:IV]
+STYLES PのBlow Your Mind (Remix Feat. Jadakiss & Sheek Louch)でした。
+
+[T182_213:IV]
+PAPOOSEのStylin'でした。
+
+[T182_214:IV]
+QADIRのNicknameでした。
+
+[T182_250:IV]
+THE ROLLING STONESのFingerprintでした。
+
+[T182_251:IV]
+THE RAPTUREのNo Sex For Benでした。
+
+[T182_252:IV]
+CELEBRATIONのFly The Fly (Holy Fuck Remix)でした。
+
+[T182_290:IV]
+曲名が見つかりませんでした。無名の曲かもしれません。
+
+[T182_291:IV]
+曲名が見つかりませんでした。もう少しマシな音楽でもう一度お試しください。
+
+[T182_292:IV]
+お探しのショボい曲が見つかりませんでしたこと、謹んでお知らせいたします。
+
+[T182_293:IV]
+お聴きの曲は記録がありませんでした。もう少しマシな音楽でご検索ください。
+
+[T182_294:IV]
+お聴きの曲が悪趣味すぎて、曲名を検索することができませんでした。
+
+[T182_300:IV]
+BILLIE HOLIDAYのFine and Mellowでした。
+
+[T182_301:IV]
+TESTERSのBody Musicでした。
+
+[T182_400:IV]
+ピョートル・チャイコフスキーの金平糖の精の踊りでした。
+
+[T182_401:IV]
+グリーンスリーブスでした。
+
+[T182_402:IV]
+SCARBOROUGHでした。
+
+[T182_403:IV]
+ニコライ・リムスキー=コルサコフの熊蜂の飛行でした。
+
+[T182_404:IV]
+GTA IVのテーマでした。
+
+[T182_405:IV]
+リヒャルト・ワーグナーのワルキューレの騎行でした。
+
+[T182_500:IV]
+ALICE COOPERのGo To Hellでした。
+
+[T182_501:IV]
+BLONDE ACID CULTのCalypsoでした。
+
+[T182_502:IV]
+BLONDE ACID CULTのShake It Looseでした。
+
+[T182_503:IV]
+FREE BLOODのQuick And Painfulでした。
+
+[T182_504:IV]
+THE CARPSのPorgie & Bess (Big Booty Girls)でした。
+
+[T182_505:IV]
+THE CARPSのVeronica Belmontでした。
+
+[T182_506:IV]
+THE JANE SHERMANSのI Walk Aloneでした。
+
+[T182_507:IV]
+MAGIC DIRTのGet Ready To Dieでした。
+
+[T182_508:IV]
+BRAZILIAN GIRLSのNouveau Americainでした。
+
+[T182_509:IV]
+TK WEBB & THE VISIONSのShameでした。
+
+[T182_510:IV]
+FREELANDのBorderlineでした。
+
+[T182_511:IV]
+SCISSORS FOR LEFTYのConsumption Junctionでした。
+
+[T182_512:IV]
+THE SOFT PACKのNightlifeでした。
+
+[T182_513:IV]
+JAPANTHERのRadical Businessmanでした。
+
+[T182_514:IV]
+FOXYLANEのSame Shirtでした。
+
+[T182_515:IV]
+FOXYLANEのCommandでした。
+
+[T182_516:IV]
+MONOTONIXのBody Languageでした。
+
+[T182_517:IV]
+STYXのRenegadeでした。
+
+[T182_518:IV]
+LYNYRD SKYNYRDのSaturday Night Specialでした。
+
+[T182_519:IV]
+STEPPENWOLFのRide With Meでした。
+
+[T182_520:IV]
+THE JAMES GANGのFunk #49でした。
+
+[T182_521:IV]
+AEROSMITHのLord Of The Thighsでした。
+
+[T182_522:IV]
+DEEP PURPLEのHighway Starでした。
+
+[T182_523:IV]
+FOGHATのDrivin' Wheelでした。
+
+[T182_526:IV]
+NAZARETHのHair Of The Dogでした。
+
+[T182_527:IV]
+TUBEWAY ARMYのBombersでした。
+
+[T182_528:IV]
+NAZARETHのChangin' Timesでした。
+
+[T182_529:IV]
+BLACK OAK ARKANSASのHot and Nastyでした。
+
+[T182_530:IV]
+BON JOVIのWanted Dead Or Aliveでした。
+
+[T182_531:IV]
+BREAKWATERのRelease The Beastでした。
+
+[T182_532:IV]
+NEW YORK DOLLSのPrivate Worldでした。
+
+[T182_533:IV]
+THE DOOBIE BROTHERSのLong Train Runningでした。
+
+[T182_534:IV]
+THE EDGAR WINTER GROUPのFree Rideでした。
+
+[T182_535:IV]
+WARREN ZEVONのLawyers, Guns and Moneyでした。
+
+[T182_536:IV]
+PYTHON LEE JACKSON Feat. ROD STEWARTのIn A Broken Dreamでした。
+
+[T182_537:IV]
+RARE EARTHの(I Know) I'm Losing Youでした。
+
+[T182_538:IV]
+ROBIN TROWERのDay Of The Eagleでした。
+
+[T182_539:IV]
+BILLY SQUIERのThe Strokeでした。
+
+[T182_540:IV]
+TED NUGENTのHey Babyでした。
+
+[T182_541:IV]
+THE CULTのBorn To Be Wildでした。
+
+[T182_542:IV]
+LOVE AND ROCKETSのMotorcycleでした。
+
+[T182_543:IV]
+MOTORHEADのAce Of Spadesでした。
+
+[T182_546:IV]
+IRON MAIDENのThe Trooperでした。
+
+[T182_547:IV]
+MOTLEY CRUEのWild Sideでした。
+
+[T182_548:IV]
+MOTLEY CRUEのKickstart My Heartでした。
+
+[T182_549:IV]
+SAXONのWheels Of Steelでした。
+
+[T182_550:IV]
+JUDAS PRIESTのBreaking The Lawでした。
+
+[T182_551:IV]
+THE DOOBIE BROTHERSのChina Groveでした。
+
+[T182_552:IV]
+KUDUのGive Me Your Headでした。
+
+[T182_553:IV]
+TAME IMPALAのHalf Full Glass Of Wineでした。
+
+[T182_554:IV]
+THE BRONXのKnifemanでした。
+
+[T182_555:IV]
+GAME REBELLIONのDance Girl (GTA MIX)でした。
+
+[T182_556:IV]
+THE YELLINGのBlood On The Stepsでした。
+
+[T182_557:IV]
+LOU REEDのViciousでした。
+
+[T182_558:IV]
+TERMANOLOGYのHere In Liberty Cityでした。
+
+[T182_559:IV]
+FREEWAYのCar Jackでした。
+
+[T182_560:IV]
+SAIGONのSpitでした。
+
+[T182_561:IV]
+SKYZOOのThe Chase Is Onでした。
+
+[T182_562:IV]
+CONSEQUENCEのI Hear Footstepsでした。
+
+[T182_563:IV]
+TALIB KWELIのMy Favorite Songでした。
+
+[T182_564:IV]
+AT THE GATESのSlaughter Of The Soulでした。
+
+[T182_565:IV]
+DRIVE BY AUDIOのJailbaitでした。
+
+[T182_566:IV]
+CELTIC FROSTのInner Sanctum でした。
+
+[T182_567:IV]
+ENTOMBEDのDrownedでした。
+
+[T182_568:IV]
+SEPULTURAのDead Embryonic Cellsでした。
+
+[T182_569:IV]
+DEICIDEのDead By Dawnでした。
+
+[T182_570:IV]
+CANNIBAL CORPSEのI Cum Bloodでした。
+
+[T182_572:IV]
+KREATORのAwakening Of The Godsでした。
+
+[T182_573:IV]
+TERRORIZERのFear Of Napalmでした。
+
+[T182_574:IV]
+ROD STEWARTのEvery Picture Tells A Storyでした。
+
+[T182_578:IV]
+KILL MEMORY CRASHのHell On Wheelsでした
+
+[T182_579:IV]
+KREEPSのThe Hungerでした
+
+[T182_580:IV]
+BUSTA RHYMES FEAT. RON BROWZのArab Moneyでした
+
+[T182_581:IV]
+BUSTA RHYMES FEAT. YOUNG JEEZY & JADAKISSのConglomerateでした
+
+[T182_582:IV]
+T.I. FEAT. SWIZZ BEATZのSwing Ya Ragでした
+
+[T182_583:IV]
+RON BROWZのJumping Out The Windowでした
+
+[T182_584:IV]
+DJ KHALED FEAT. KANYE WEST & T-PAINのGo Hardでした
+
+[T182_586:IV]
+KARDINAL OFFISHALL FEAT. AKON & SEAN PAULのDangerous (Remix)でした
+
+[T182_587:IV]
+JOHN LEGEND FEAT ANDRE 3000のGreen Lightでした
+
+[T182_588:IV]
+KANYE WESTのLove Lockdownでした
+
+[T182_589:IV]
+B.O.BのAuto-Tuneでした
+
+[#E02B1337:IV]
+SERYOGAのDobav’ Skorostでした
+
+[#FDD24E85:IV]
+RIFFMASTERのBegu(Rancho Song)でした。
+
+[#7A0446EF:IV]
+SERYOGAのChikiでした
+
+[#A794220A:IV]
+DELICEのGoryacheye Letoでした
+
+[#974F8181:IV]
+ALEKSEY BOLSHOYのYA Nenavizhu Karaokeでした
+
+[#D54AFD77:IV]
+SERYOGAのMon Ami (ft. Maks Lorens)でした
+
+[#31FCB6D5:IV]
+ZHENYA FOKINのTonightでした
+
+[#20361348:IV]
+KIEVELEKTROのGulyaj, Slavyane!! (ft. Alyona Vinnitskaya)でした
+
+[#3D044CE4:IV]
+AYVENGOのReprezentyでした
+
+[#6ABB2851:IV]
+RIFFMASTERのRiffmaster Tonyでした
+
+[#B65204A2:IV]
+AYVENGOのUndergroundでした
+
+[T182_601:IV]
+Zit! Spotted VIBE PLACEHOLDER MIX
+
+[T182_602:IV]
+Zit! Spotted ELECTRO CHOC PLACEHOLDER MIX
+
+[T182_603:IV]
+Zit! Spotted SJS PLACEHOLDER MIX
+
+[T182_604:IV]
+Zit! Spotted THE STUDIO PLACEHOLDER MIX
+
+[T182_605:IV]
+CLUB NOUVEAUのLean On Meでした。
+
+[T182_614:IV]
+CULTURE CLUBのTime (Clock Of The Heart)でした。
+
+[T182_634:IV]
+HAMILTON BOHANNONのLet's Start The Danceでした。
+
+[T182_635:IV]
+PEACHES & HERBのFuntimeでした。
+
+[T182_636:IV]
+CANDI STATONのYoung Hearts Run Freeでした。
+
+[T182_637:IV]
+THE O'JAYSのI Love Musicでした。
+
+[T182_638:IV]
+VICKI SUE ROBINSONのTurn The Beat Aroundでした。
+
+[T182_639:IV]
+A TASTE OF HONEYのBoogie Oogie Oogieでした。
+
+[T182_640:IV]
+GLORIA GAYNORのNever Can Say Goodbyeでした。
+
+[T182_641:IV]
+SISTER SLEDGEのHe's The Greatest Dancerでした。
+
+[T182_642:IV]
+CHANGEのA Lover's Holidayでした。
+
+[T182_643:IV]
+THE FATBACK BANDの(Are You Ready) Do The Bus Stopでした。
+
+[T182_644:IV]
+SYLVESTERのI Need Youでした。
+
+[T182_645:IV]
+STEPHANIE MILLSのPut Your Body In Itでした。
+
+[T182_646:IV]
+PATRICK COWLEYのMenergyでした。
+
+[T182_647:IV]
+THE TRAMMPSのDisco Infernoでした。
+
+[T182_648:IV]
+DAN HARTMANのRelight My Fireでした。
+
+[T182_649:IV]
+CHICのEverybody Danceでした。
+
+[T182_650:IV]
+CHICのMy Forbidden Loverでした。
+
+[T182_651:IV]
+PEACHES & HERBのShake Your Groove Thingでした。
+
+[T182_652:IV]
+ALICIA BRIDGESのI Love The Nightlife (Disco Round)でした。
+
+[T182_653:IV]
+GQのDisco Nights (Rock-Freak)でした。
+
+[T182_666:IV]
+MICHAEL ZAGER BANDのLet's All Chantでした。
+
+[T182_667:IV]
+ELVIS CRESPOのSuavementeでした。
+
+[T182_671:IV]
+FULANITOのGuallandoでした。
+
+[T182_672:IV]
+DON OMARのVirtual Divaでした。
+
+[T182_674:IV]
+WISIN Y YANDELのMe Estás Tentandoでした。
+
+[T182_682:IV]
+MACHINEのThere But For The Grace Of God Go Iでした。
+
+[T182_683:IV]
+CREME D' COCOAのDoin' The Dogでした。
+
+[T182_684:IV]
+RUFUS & CHAKA KHANのAny Loveでした。
+
+[T182_708:IV]
+DAVID MORALES WITH LEA-LORIENのHow Would U Feel でした。
+
+[T182_709:IV]
+STEVE MAC VS. MOSQUITO FEAT. STEVE SMITHのLovin' You More (That Big Track) (Freemasons Vocal Club Mix)でした。
+
+[T182_711:IV]
+STONEBRIDGE FEAT. THERESEのPut 'Em High (JJ's Club Mix)でした。
+
+[T182_712:IV]
+MARLYのYou Never Know (Morjac Extended Mix)でした。
+
+[T182_713:IV]
+SHAPE UK & CHICのLola's Themeでした。
+
+[T182_714:IV]
+FREEMASONS FEAT. AMANDA WILSONのLove On My Mindでした。
+
+[T182_715:IV]
+SOULSEARCHERのCan't Get Enoughでした。
+
+[T182_716:IV]
+MICHAEL GRAYのThe Weekendでした。
+
+[T182_718:IV]
+J MAJIK & WICKAMANのCrazy World (Fonzerelli Remix)でした。
+
+[T182_719:IV]
+BOOTY LUVのBoogie 2Nite (Seamus Haji Big Love Mix)でした。
+
+[T182_720:IV]
+HOOK N SLINGのThe Best Thingでした。
+
+[T182_721:IV]
+ERIC PRYDZのPjanoo (Club Mix)でした。
+
+[T182_723:IV]
+MAJOR LAZER FEAT. LEFTSIDE & SUPAHYPEのJump Upでした。
+
+[T182_724:IV]
+DANIEL HAAKSMAN FEAT. MC MILTINHOのKid Congaでした。
+
+[T182_725:IV]
+BOY 8-BITのA City Under Siegeでした。
+
+[T182_726:IV]
+CROOKERS FEAT. KARDINALL OFFISHALL & CARLA-MARIEのPut Your Hands On Me (A Capella)でした。
+
+[T182_727:IV]
+THE CHEMICAL BROTHERSのNude Nightでした。
+
+[T182_728:IV]
+CROOKERS FEAT. SOLOのBad Menでした。
+
+[T182_729:IV]
+MIIKE SNOWのAnimal (A Capella)でした。
+
+[T182_730:IV]
+JAHCOOZIのWatching You (Oliver $ Remix)でした。
+
+[T182_731:IV]
+CROOKERSのBoxerでした。
+
+[T182_732:IV]
+SONICCのStickin'でした。
+
+[T182_733:IV]
+BLACK NOISEのKnock You Out (Andy George Remix)でした。
+
+[T182_734:IV]
+MIXHELL FEAT. JEN LASHER & OH SNAPのBoom Da (Crookers Remix)でした。
+
+[T182_735:IV]
+CROOKERS FEAT. KELISのNo Securityでした。
+
+[#E861E8B9:IV]
+BOY MEETS GIRLのWaiting For A Star To Fallでした。
+
+[#7AF08DDC:IV]
+SWING OUT SISTERのBreakoutでした。
+
+[#8D50B29C:IV]
+PREFAB SPROUTのWhen Love Breaks Downでした。
+
+[#9F1F5639:IV]
+NU SHOOZのI Can't Waitでした。
+
+[#0799A3E0:IV]
+MARILLIONのKayleighでした。
+
+[#FBDE8C6A:IV]
+TEXASのI Don't Want A Loverでした。
+
+[#2A39691F:IV]
+LISA STANSFIELD FEAT. COLDCUTのPeople Hold Onでした。
+
+[#EEEDF289:IV]
+RE-FLEXのThe Politics Of Dancingでした。
+
+[#E53BDF25:IV]
+ROACHFORDのCuddly Toyでした。
+
+[#91E7B862:IV]
+NARADA MICHAEL WALDENのDivine Emotionsでした。
+
+[#7C1D0CCD:IV]
+T'PAUのHeart And Soulでした。
+
+[#A9E5E85E:IV]
+NENEH CHERRYのBuffalo Stanceでした。
+
+[#4A12AE75:IV]
+BELOUIS SOMEのIMAGINATIONでした。
+
+[#93A14191:IV]
+BILLY OCEANのCaribbean Queen (No More Love On The Run)でした。
+
+[#A695E77A:IV]
+CLIMIE FISHERのLove Changes (Everything)でした。
+
+[#904CBAE8:IV]
+CURIOSITY KILLED THE CATのMisfitでした。
+
+[#9EC3D7CE:IV]
+FIVE STARのFind The Timeでした。
+
+[#A814EA70:IV]
+HUE & CRYのLabour Of Loveでした。
+
+[#84802347:IV]
+TERENCE TRENT D'ARBYのWishing Wellでした。
+
+[#E513E46D:IV]
+'TIL TUESDAYのVoices Carryでした。
+
+[#FE139314:IV]
+WET WET WETのWishing I Was Luckyでした。
+
+[#1057379B:IV]
+ROXETTEのThe Lookでした。
+
+[#33B7FE5C:IV]
+HALL & OATESのManeaterでした。
+
+[#DE9ED97F:IV]
+ALPHA WAVE MOVEMENTのArtifacts & Propheciesでした。
+
+[#B55486EB:IV]
+ERIK WOLLOのMonumentでした。
+
+[#C3122266:IV]
+PETE NAMLOOKの1st Impressionでした。
+
+[#99AECFA0:IV]
+AUTECHREのBikeでした。
+
+[#A9B56FAD:IV]
+PETE NAMLOOK & KLAUS SCHULZE FEAT. BILL LASWELLのV/8 - Psychedelic Brunchでした。
+
+[#77060A4F:IV]
+CHILLED BY NATUREのGo Forward (Love Bubble Mix)でした。
+
+[#B0307F2F:IV]
+SPACETIME CONTINUUMのVoice of the Earthでした。
+
+[#9DC1DA52:IV]
+LARRY HEARDのCosmology Mythでした。
+
+[#8C94B7F8:IV]
+ALUCIDNATIONのSkygazer (3002 Remix)でした。
+
+[#7A231315:IV]
+COLDCUTのAutumnLeaves (Irresistable Force Mix Trip 2)でした。
+
+[#AFFE7EC3:IV]
+TOM MIDDLETONのMoonbathingでした。
+
+[#A0C7DD1E:IV]
+SYSTEM 7のMasato Eternity (Original Mix)でした。
+
+[#4A8C30A8:IV]
+MOBYのMy Beautiful Skyでした。
+
+[#44EDAAD7:IV]
+THE ORBのA Huge Ever Growing Pulsating Brain That Rules From The Centre Of The Ultraworld (Live Mix MK 10)でした。
+
+[#369F0E3A:IV]
+JEFFREY OSBORNEのStay With Me Tonightでした。
+
+[#E000E0FF:IV]
+MORRISSEYのEveryday Is Like Sundayでした。
+
+[#D4D34754:IV]
+LEVEL 42のSomething About Youでした。
+
+[#02F52397:IV]
+RODIGAN INTROでした。
+
+[#CF3FBC2D:IV]
+BARRINGTON LEVYのDon't Fuss Nor Fight (aka Sweet Reggae Music)でした。
+
+[#BD9218D2:IV]
+INI KAMOZEのOutta Jamaicaでした。
+
+[#1BDAD562:IV]
+DAMIAN 'JR GONG' MARLEYのHolidayでした。
+
+[#5131BFF7:IV]
+THE MORWELLS & PRINCE JAMMYのJammin' For Survivalでした。
+
+[#F6E58B78:IV]
+JOHN HOLTのPolice In Helicopterでした。
+
+[#2C97F6DC:IV]
+SUGAR MINOTTのHard Time Pressureでした。
+
+[#820E21AF:IV]
+DESMOND DEKKER & THE ACESの007 (Shanty Town)でした。
+
+[#76390A05:IV]
+MAJOR LAZER FEAT. TURBULENCEのAnything Goesでした。
+
+[#BE4EFCDF:IV]
+PRINCE JAMMYのJammys A Shineでした。
+
+[#CBFC983A:IV]
+TOOTS & THE MAYTALSの54-46 Was My Numberでした。
+
+[#9AC135C4:IV]
+FRANKIE PAULのWorries In The Danceでした。
+
+[#A887D151:IV]
+MR. VEGASのMus Come a Roadでした。
+
+[#292AF5DC:IV]
+BOY MEETS GIRLのWaiting For A Star To Fallでした。
+
+[#1405CB92:IV]
+SWING OUT SISTERのBreakoutでした。
+
+[#45C7AF15:IV]
+PREFAB SPROUTのWhen Love Breaks Downでした。
+
+[#2FA982D9:IV]
+NU SHOOZのI Can't Waitでした。
+
+[#0BEB3A81:IV]
+MARILLIONのKayleighでした。
+
+[#F7C391DE:IV]
+TEXASのI Don't Want A Loverでした。
+
+[#098E3573:IV]
+LISA STANSFIELD FEAT. COLDCUTのPeople Hold Onでした。
+
+[#6683EF5D:IV]
+RE-FLEXのThe Politics Of Dancingでした。
+
+[#302982A9:IV]
+ROACHFORDのCuddly Toyでした。
+
+[#89EDB630:IV]
+NARADA MICHAEL WALDENのDivine Emotionsでした。
+
+[#53B049B6:IV]
+T'PAUのHeart And Soulでした。
+
+[#D13AC51D:IV]
+NENEH CHERRYのBuffalo Stanceでした。
+
+[#2C24F98C:IV]
+BELOUIS SOMEのIMAGINATIONでした。
+
+[#306C021A:IV]
+BILLY OCEANのCaribbean Queen (No More Love On The Run)でした。
+
+[#46D12EE4:IV]
+CLIMIE FISHERのLove Changes (Everything)でした。
+
+[#4960340E:IV]
+CURIOSITY KILLED THE CATのMisfitでした。
+
+[#5783D055:IV]
+FIVE STARのFind The Timeでした。
+
+[#6E1DFD89:IV]
+HUE & CRYのLabour Of Loveでした。
+
+[#82C9A6E0:IV]
+TERENCE TRENT D'ARBYのWishing Wellでした。
+
+[#A7596FFF:IV]
+'TIL TUESDAYのVoices Carryでした。
+
+[#7C901999:IV]
+WET WET WETのWishing I Was Luckyでした。
+
+[#76238CAC:IV]
+ROXETTEのThe Lookでした。
+
+[#95A8CBB6:IV]
+HALL & OATESのManeaterでした。
+
+[#05790E5D:IV]
+ALPHA WAVE MOVEMENTのArtifacts & Propheciesでした。
+
+[#6D895E7C:IV]
+ERIK WOLLOのMonumentでした。
+
+[#9BC03AE9:IV]
+PETE NAMLOOKの1st Impressionでした。
+
+[#4A3097CB:IV]
+AUTECHREのBikeでした。
+
+[#7C7AFC5F:IV]
+PETE NAMLOOK & KLAUS SCHULZE FEAT. BILL LASWELLのV/8 - Psychedelic Brunchでした。
+
+[#1208272F:IV]
+CHILLED BY NATUREのGo Forward (Love Bubble Mix)でした。
+
+[#3780F124:IV]
+SPACETIME CONTINUUMのVoice of the Earthでした。
+
+[#4E971F50:IV]
+LARRY HEARDのCosmology Mythでした。
+
+[#5CE6BBEF:IV]
+ALUCIDNATIONのSkygazer (3002 Remix)でした。
+
+[#4E9E1F62:IV]
+COLDCUTのAutumnLeaves (Irresistable Force Mix Trip 2)でした。
+
+[#5CC9BBB9:IV]
+TOM MIDDLETONのMoonbathingでした。
+
+[#E9955406:IV]
+SYSTEM 7のMasato Eternity (Original Mix)でした。
+
+[#149BAA16:IV]
+MOBYのMy Beautiful Skyでした。
+
+[#C2340CA0:IV]
+THE ORBのA Huge Ever Growing Pulsating Brain That Rules From The Centre Of The Ultraworld (Live Mix MK 10)でした。
+
+[#0C72A11C:IV]
+JEFFREY OSBORNEのStay With Me Tonightでした。
+
+[#A3CA4FC9:IV]
+MORRISSEYのEveryday Is Like Sundayでした。
+
+[#9206AADE:IV]
+LEVEL 42のSomething About Youでした。
+
+[#AFA9667F:IV]
+RODIGAN INTROでした。
+
+[#A12B4983:IV]
+BARRINGTON LEVYのDon't Fuss Nor Fight (aka Sweet Reggae Music)でした。
+
+[#5BBE3EAA:IV]
+INI KAMOZEのOutta Jamaicaでした。
+
+[#3DFB0324:IV]
+DAMIAN 'JR GONG' MARLEYのHolidayでした。
+
+[#7601F331:IV]
+THE MORWELLS & PRINCE JAMMYのJammin' For Survivalでした。
+
+[#684757BC:IV]
+JOHN HOLTのPolice In Helicopterでした。
+
+[#22A0CC70:IV]
+SUGAR MINOTTのHard Time Pressureでした。
+
+[#04E190F2:IV]
+DESMOND DEKKER & THE ACESの007 (Shanty Town)でした。
+
+[#07DF96AA:IV]
+MAJOR LAZER FEAT. TURBULENCEのAnything Goesでした。
+
+[#19243C32:IV]
+PRINCE JAMMYのJammys A Shineでした。
+
+[#6B6EE0C6:IV]
+TOOTS & THE MAYTALSの54-46 Was My Numberでした。
+
+[#5CB9435B:IV]
+FRANKIE PAULのWorries In The Danceでした。
+
+[#4EE9A7BC:IV]
+MR. VEGASのMus Come a Roadでした。
+
+[ER_0_1_1_3:IV]
+自分の
+
+[ER_0_1_0_5:IV]
+デートのア
+
+[ER_0_2_0_5:IV]
+ローマン、
+
+[ER_0_1_0_4:IV]
+デートの
+
+[ER_0_1_1_2:IV]
+自分
+
+[ER_0_1_0_1:IV]
+デ
+
+[ER_0_2_0_2:IV]
+ロー
+
+[ER_0_1_0_3:IV]
+デート
+
+[ER_0_0_0_10:IV]
+ブルーシーからステロ
+
+[ER_0_1_1_1:IV]
+自
+
+[ER_0_2_0_4:IV]
+ローマン
+
+[ER_0_0_0_2:IV]
+ブル
+
+[ER_0_2_0_1:IV]
+ロ
+
+[ER_0_0_0_1:IV]
+ブ
+
+[ER_0_6_0_1:IV]
+男
+
+[ER_0_0_0_4:IV]
+ブルーシ
+
+[ER_0_6_0_3:IV]
+男と引
+
+[ER_0_0_0_3:IV]
+ブルー
+
+[ER_0_0_0_16:IV]
+ブルーシーからステロイドでもくす
+
+[ER_0_6_0_2:IV]
+男と
+
+[ER_0_0_1_3:IV]
+考えて
+
+[ER_0_0_0_12:IV]
+ブルーシーからステロイド
+
+[ER_0_0_0_5:IV]
+ブルーシー
+
+[ER_0_0_0_7:IV]
+ブルーシーから
+
+[ER_0_6_0_9:IV]
+男と引き合わせたか
+
+[ER_0_6_0_5:IV]
+男と引き合
+
+[ER_0_0_1_2:IV]
+考え
+
+[ER_0_6_0_4:IV]
+男と引き
+
+[ER_0_0_0_13:IV]
+ブルーシーからステロイドで
+
+[ER_0_0_0_6:IV]
+ブルーシーか
+
+[ER_0_0_0_14:IV]
+ブルーシーからステロイドでも
+
+[ER_0_6_0_7:IV]
+男と引き合わせ
+
+[ER_0_0_0_15:IV]
+ブルーシーからステロイドでもく
+
+[ER_0_0_0_9:IV]
+ブルーシーからステ
+
+[ER_0_1_0_2:IV]
+デー
+
+[ER_0_6_0_6:IV]
+男と引き合わ
+
+[ER_0_0_0_8:IV]
+ブルーシーからス
+
+[ER_0_6_0_8:IV]
+男と引き合わせた
+
+[ER_0_2_0_3:IV]
+ローマ
+
+[ER_0_0_1_1:IV]
+考
+
+[ER_0_0_0_11:IV]
+ブルーシーからステロイ
+
+[ER_1_0_0_1:IV]
+任
+
+[ER_1_7_1_2:IV]
+助け
+
+[ER_1_0_1_1:IV]
+悪
+
+[ER_1_2_0_2:IV]
+任せ
+
+[ER_1_7_1_1:IV]
+助
+
+[ER_1_9_1_2:IV]
+他に
+
+[ER_1_9_1_3:IV]
+他にも
+
+[ER_1_4_0_3:IV]
+見つけ
+
+[ER_1_1_0_1:IV]
+取
+
+[ER_1_4_1_3:IV]
+無理だ
+
+[ER_1_7_1_3:IV]
+助けた
+
+[ER_1_1_1_2:IV]
+今忙
+
+[ER_1_2_0_3:IV]
+任せと
+
+[ER_1_1_1_3:IV]
+今忙し
+
+[ER_1_4_1_1:IV]
+無
+
+[ER_1_1_1_1:IV]
+今
+
+[ER_1_5_1_2:IV]
+時間
+
+[ER_1_2_0_1:IV]
+任
+
+[ER_1_3_1_3:IV]
+他にや
+
+[ER_1_5_1_3:IV]
+時間が
+
+[ER_1_1_0_2:IV]
+取っ
+
+[ER_1_0_1_3:IV]
+悪いが
+
+[ER_1_4_1_2:IV]
+無理
+
+[ER_1_6_1_2:IV]
+悪い
+
+[ER_1_3_1_1:IV]
+他
+
+[ER_1_1_0_3:IV]
+取って
+
+[ER_1_6_1_1:IV]
+悪
+
+[ER_1_5_1_1:IV]
+時
+
+[ER_1_0_1_2:IV]
+悪い
+
+[ER_1_3_1_2:IV]
+他に
+
+[ER_1_9_1_1:IV]
+他
+
+[ER_1_6_1_3:IV]
+悪いが
+
+[ER_1_8_1_1:IV]
+他
+
+[ER_1_8_0_1:IV]
+バ
+
+[ER_1_8_1_3:IV]
+他にや
+
+[ER_1_4_0_2:IV]
+見つ
+
+[ER_1_8_0_2:IV]
+バイ
+
+[ER_1_8_1_2:IV]
+他に
+
+[ER_1_4_0_1:IV]
+見
+
+[ER_1_0_0_3:IV]
+任せて
+
+[ER_1_8_0_3:IV]
+バイク
+
+[ER_1_0_0_2:IV]
+任せ
+
+[ER_10_0_0_1:IV]
+パ
+
+[ER_10_0_0_3:IV]
+パトリ
+
+[ER_10_0_0_2:IV]
+パト
+
+[ER_10_0_0_4:IV]
+パトリシ
+
+[ER_10_0_0_5:IV]
+パトリシア
+
+[ER_15_5_1_2:IV]
+プロ
+
+[ER_15_5_1_1:IV]
+プ
+
+[ER_15_5_0_1:IV]
+プ
+
+[ER_15_5_0_3:IV]
+プロの
+
+[ER_15_6_0_2:IV]
+ロー
+
+[ER_15_6_1_2:IV]
+ロー
+
+[ER_15_1_0_1:IV]
+ヤ
+
+[ER_15_5_0_2:IV]
+プロ
+
+[ER_15_1_1_1:IV]
+ヤ
+
+[ER_15_6_0_4:IV]
+ローマン
+
+[ER_15_1_1_2:IV]
+ヤツ
+
+[ER_15_6_0_1:IV]
+ロ
+
+[ER_15_6_1_4:IV]
+ローマン
+
+[ER_15_6_0_3:IV]
+ローマ
+
+[ER_15_1_1_3:IV]
+ヤツは
+
+[ER_15_6_1_3:IV]
+ローマ
+
+[ER_15_6_0_5:IV]
+ローマンが
+
+[ER_15_6_1_1:IV]
+ロ
+
+[ER_15_5_1_3:IV]
+プロの
+
+[ER_15_1_0_2:IV]
+ヤツ
+
+[ER_15_1_0_3:IV]
+ヤツは
+
+[ER_15_6_1_5:IV]
+ローマンが
+
+[ER_16_2_0_2:IV]
+賢明
+
+[ER_16_2_0_1:IV]
+賢
+
+[ER_16_0_1_1:IV]
+少
+
+[ER_16_0_1_3:IV]
+少なく
+
+[ER_16_1_1_3:IV]
+何とで
+
+[ER_16_1_0_3:IV]
+助けて
+
+[ER_16_0_1_2:IV]
+少な
+
+[ER_16_1_0_1:IV]
+助
+
+[ER_16_1_1_2:IV]
+何と
+
+[ER_16_1_0_2:IV]
+助け
+
+[ER_16_2_0_3:IV]
+賢明な
+
+[ER_16_1_1_1:IV]
+何
+
+[ER_17_0_0_3:IV]
+連絡も
+
+[ER_17_0_0_1:IV]
+連
+
+[ER_17_0_0_2:IV]
+連絡
+
+[ER_18_0_0_2:IV]
+ホッ
+
+[ER_18_0_0_5:IV]
+ホッサンか
+
+[ER_18_0_0_4:IV]
+ホッサン
+
+[ER_18_0_0_1:IV]
+ホ
+
+[ER_18_0_0_3:IV]
+ホッサ
+
+[ER_20_5_0_3:IV]
+後で見
+
+[ER_20_5_0_5:IV]
+後で見てみ
+
+[ER_20_6_1_4:IV]
+セレブや
+
+[ER_20_4_1_1:IV]
+寂
+
+[ER_20_5_0_4:IV]
+後で見て
+
+[ER_20_5_0_1:IV]
+後
+
+[ER_20_6_1_3:IV]
+セレブ
+
+[ER_20_5_0_2:IV]
+後で
+
+[ER_20_6_1_6:IV]
+セレブや鍛え
+
+[ER_20_4_1_2:IV]
+寂し
+
+[ER_20_4_1_3:IV]
+寂しい
+
+[ER_20_6_1_2:IV]
+セレ
+
+[ER_20_6_1_1:IV]
+セ
+
+[ER_20_6_1_9:IV]
+セレブや鍛え抜かれ
+
+[ER_20_0_1_1:IV]
+何
+
+[ER_20_0_1_2:IV]
+何の
+
+[ER_20_6_1_5:IV]
+セレブや鍛
+
+[ER_20_0_1_3:IV]
+何のこ
+
+[ER_20_6_1_8:IV]
+セレブや鍛え抜か
+
+[ER_20_6_1_7:IV]
+セレブや鍛え抜
+
+[ER_35_1_0_2:IV]
+ドウ
+
+[ER_35_1_0_3:IV]
+ドウェ
+
+[ER_35_0_1_1:IV]
+悪
+
+[ER_35_0_1_2:IV]
+悪い
+
+[ER_35_0_1_3:IV]
+悪いな
+
+[ER_35_1_0_1:IV]
+ド
+
+[ER_38_0_1_2:IV]
+好き
+
+[ER_38_0_1_1:IV]
+好
+
+[ER_38_0_1_3:IV]
+好きに
+
+[ER_4_16_1_3:IV]
+悪いが
+
+[ER_4_16_0_3:IV]
+元気に
+
+[ER_4_15_1_3:IV]
+悪いが
+
+[ER_4_14_1_2:IV]
+悪い
+
+[ER_4_16_0_1:IV]
+元
+
+[ER_4_14_1_3:IV]
+悪いが
+
+[ER_4_15_1_1:IV]
+悪
+
+[ER_4_16_0_2:IV]
+元気
+
+[ER_4_14_1_1:IV]
+悪
+
+[ER_4_15_1_2:IV]
+悪い
+
+[ER_4_16_1_2:IV]
+悪い
+
+[ER_4_16_1_1:IV]
+悪
+
+[ER_5_14_0_3:IV]
+会うの
+
+[ER_5_16_0_2:IV]
+元気
+
+[ER_5_16_0_1:IV]
+元
+
+[ER_5_14_0_1:IV]
+会
+
+[ER_5_16_0_3:IV]
+元気に
+
+[ER_5_14_0_2:IV]
+会う
+
+[ER_6_15_1_3:IV]
+短いデ
+
+[ER_6_15_1_4:IV]
+短いデー
+
+[ER_6_15_1_7:IV]
+短いデートだっ
+
+[ER_6_14_0_3:IV]
+自信な
+
+[ER_6_15_1_8:IV]
+短いデートだった
+
+[ER_6_15_1_9:IV]
+短いデートだったけ
+
+[ER_6_14_0_1:IV]
+自
+
+[ER_6_15_1_1:IV]
+短
+
+[ER_6_15_1_5:IV]
+短いデート
+
+[ER_6_14_0_2:IV]
+自信
+
+[ER_6_15_1_2:IV]
+短い
+
+[ER_6_15_1_6:IV]
+短いデートだ
+
+[ER_7_14_0_3:IV]
+連絡あ
+
+[ER_7_14_1_2:IV]
+悪い
+
+[ER_7_16_1_1:IV]
+悪
+
+[ER_7_14_0_2:IV]
+連絡
+
+[ER_7_14_1_3:IV]
+悪いが
+
+[ER_7_16_1_3:IV]
+悪いが
+
+[ER_7_16_0_3:IV]
+連絡あ
+
+[ER_7_15_0_3:IV]
+連絡あ
+
+[ER_7_16_1_2:IV]
+悪い
+
+[ER_7_15_1_3:IV]
+悪いが
+
+[ER_7_15_0_1:IV]
+連
+
+[ER_7_15_1_2:IV]
+悪い
+
+[ER_7_14_0_1:IV]
+連
+
+[ER_7_14_1_1:IV]
+悪
+
+[ER_7_15_0_2:IV]
+連絡
+
+[ER_7_15_1_1:IV]
+悪
+
+[ER_7_16_0_1:IV]
+連
+
+[ER_7_16_0_2:IV]
+連絡
+
+[ER_8_16_1_2:IV]
+悪い
+
+[ER_8_16_1_1:IV]
+悪
+
+[ER_8_14_1_1:IV]
+悪
+
+[ER_8_14_1_2:IV]
+悪い
+
+[ER_8_14_1_3:IV]
+悪いな
+
+[ER_8_15_1_1:IV]
+悪
+
+[ER_8_15_1_2:IV]
+悪い
+
+[ER_8_15_1_3:IV]
+悪いな
+
+[ER_8_16_1_3:IV]
+悪いな
+
+[ER_9_0_1_2:IV]
+メー
+
+[ER_9_0_0_3:IV]
+メール
+
+[ER_9_0_0_2:IV]
+メー
+
+[ER_9_0_1_4:IV]
+メールア
+
+[ER_9_0_1_3:IV]
+メール
+
+[ER_9_0_1_1:IV]
+メ
+
+[ER_9_0_0_5:IV]
+メールアカ
+
+[ER_9_0_1_5:IV]
+メールアカ
+
+[ER_9_0_0_1:IV]
+メ
+
+[ER_9_0_0_4:IV]
+メールア
+
+[#1669F3CE:IV]
+~z~あの子は本当によく話を聞いてくれる
+
+[#A6A7944B:IV]
+~z~あの子はオレのことをわかってくれてる気がする…
+
+[#B8E4B8C5:IV]
+~z~ここもそう悪くないかもしれないな
+
+[#F44BAF92:IV]
+~z~いい子だが どこか妙なところがあるな
+
+[#FFB64663:IV]
+~z~あの子はオレに気があるみたいだ
+
 [DUMMY_l11]
 Dummy label.
