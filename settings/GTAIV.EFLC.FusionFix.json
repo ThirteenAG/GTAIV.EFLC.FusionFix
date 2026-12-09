@@ -248,7 +248,7 @@
     },
     {
       "id": "MAIN.GraphicsAPI", "type": "choice", "default": 0,
-      "choices": [ { "value": 0, "label": "DirectX 9" }, { "value": 1, "label": "Vulkan" }, { "value": 2, "label": "DirectX 12" } ],
+      "choices": [ { "value": 0, "label": "DirectX 9" }, { "value": 1, "label": "Vulkan" }, { "value": 2, "label": "DirectX 12" }, { "value": 3, "label": "DirectX 9Ex" } ],
       "label": "@Graphics API", "description": "@MAIN.GraphicsAPI.description",
       "page": "graphics", "group": "@group.effects", "control": [ "cycler", "dropdown" ], "apply": "restart"
     },
