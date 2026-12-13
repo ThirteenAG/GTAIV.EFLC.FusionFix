@@ -86,7 +86,7 @@ bool BorderlessFullscreen()
     return GetWindowMode() == ModeFullscreen && !FusionFixGraphicsApi::ExclusiveFullscreenAllowed();
 }
 
-void SwitchWindowStyle()
+void SwitchWindowStyle(bool creating = false)
 {
     if (gWnd)
     {
@@ -100,6 +100,12 @@ void SwitchWindowStyle()
         RECT client{};
         GetClientRect(gWnd, &client);
         MoveWindow_Hook(gWnd, 0, 0, client.right, client.bottom, TRUE);
+        if (creating && GetWindowMode() == ModeFullscreen && !BorderlessFullscreen())
+        {
+            // Check the message queue before showing the window so a Windows ghost window does not take focus during a slow startup.
+            MSG message{};
+            PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_NOYIELD);
+        }
         ShowWindow(gWnd, SW_SHOW);
     }
 }
@@ -129,7 +135,7 @@ HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpW
     gWnd = CreateWindowExA(dwExStyle, lpClassName, lpWindowName, 0, X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
     GTAIVOverlay::AttachWindow(gWnd);
     SetWindowSubclass(gWnd, FullscreenWindowProc, 0x4646574D, 0);
-    SwitchWindowStyle();
+    SwitchWindowStyle(true);
     return gWnd;
 }
 
@@ -138,7 +144,7 @@ HWND WINAPI CreateWindowExW_Hook(DWORD dwExStyle, LPCWSTR lpClassName, LPCWSTR l
     gWnd = CreateWindowExW(dwExStyle, lpClassName, lpWindowName, 0, X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
     GTAIVOverlay::AttachWindow(gWnd);
     SetWindowSubclass(gWnd, FullscreenWindowProc, 0x4646574D, 0);
-    SwitchWindowStyle();
+    SwitchWindowStyle(true);
     return gWnd;
 }
 
