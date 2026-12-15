@@ -174,51 +174,72 @@ namespace CRadarNY
 
 namespace CHeli
 {
-    static inline uint32_t* dword_1670CD0 = nullptr; // Light's last drawn frame
-    static inline void* pActiveSearchlight = nullptr; // Pointer to the helicopter that draws the light
-    static inline uint32_t SearchlightLockTime = 0; // Timestamp of when the lock expires
+    static uint32_t* lastSearchlightFrame;
 
-    SafetyHookInline shPreRender2 = {};
-    void __fastcall PreRender2(void* _this, void* edx)
+    // Local view of the entity array traversed by CRenderer::PreRenderEntities.
+    struct PreRenderList
     {
-        // Check if a searchlight is active
-        if (*(int8_t*)((uintptr_t)_this + 8044) != 0 && *(float*)((uintptr_t)_this + 8036) > 0.0f && *(int8_t*)((uintptr_t)_this + 8240) == 0)
+        uintptr_t* entities;
+        uint16_t count;
+    };
+    static PreRenderList* preRenderList;
+    static bool legacy;
+
+    static uintptr_t SelectSearchlight(uintptr_t heli, uintptr_t previous)
+    {
+        uintptr_t best = 0;
+        float bestDistance = 0.0f;
+        const auto vtable = *(uintptr_t*)heli;
+        for (int i = 0; i < preRenderList->count; ++i)
         {
-            uint32_t CurrentTime = *CTimer::m_snTimeInMilliseconds;
+            auto vehicle = preRenderList->entities[i];
+            if (!vehicle || *(uintptr_t*)vehicle != vtable)
+                continue;
 
-            // A helicopter can acquire the lock if:
-            // - No one has it (pActiveSearchlight is nullptr)
-            // - This helicopter already has it
-            // - The lock from another helicopter has expired
-            if (pActiveSearchlight == nullptr || pActiveSearchlight == _this || CurrentTime > SearchlightLockTime)
+            // Match the vehicle status and engine checks in CHeli::PreRender2. CHeli::ProcessSearchLight
+            // updates the aim point, strength and obstruction result. A blocked beam cannot draw in IV,
+            // so only active, unobstructed searchlights with positive strength compete.
+            auto target = vehicle + (legacy ? 0x1FA8 : 0x1F58);
+            if ((*(uint32_t*)(vehicle + 0x28) & 0x7C00) == 0xC00 || !(*(uint8_t*)(vehicle + (legacy ? 0xF64 : 0xF14)) & 8) ||
+                !*(uint8_t*)(target + 0x14) || *(float*)(target + 0xC) <= 0.0f || *(uint8_t*)(target + 0xD8))
+                continue;
+
+            auto matrix = *(uintptr_t*)(vehicle + 0x20);
+            if (!matrix)
+                continue;
+
+            auto distance = (*(rage::Vector3*)target - *(rage::Vector3*)(matrix + 0x30)).Magnitude();
+            // Keep the previous owner until another helicopter is 30% closer to its target.
+            // Break exact ties by address so a change in render order cannot switch the beam.
+            if (vehicle == previous)
+                distance *= 0.7f;
+
+            if (!best || distance < bestDistance || (distance == bestDistance && vehicle < best))
             {
-                // This helicopter gets the lock.
-                pActiveSearchlight = _this;
-
-                // Lock for maximum 10 seconds
-                SearchlightLockTime = CurrentTime + 10000;
-
-                // To allow the original function to draw the light, we make sure its "once-per-frame" check will pass.
-                // We do this by setting the "last drawn frame" dword to something different than the current frame counter.
-                *dword_1670CD0 = *CTimer::m_frameCount - 1;
-            }
-            else
-            {
-                // Another helicopter has the lock and it's not expired.
-                // To prevent the original function from drawing, we make its "once-per-frame" check fail by setting the variables to be equal.
-                *dword_1670CD0 = *CTimer::m_frameCount;
+                best = vehicle;
+                bestDistance = distance;
             }
         }
-        else
+        return best;
+    }
+
+    void OnPreRender2(SafetyHookContext& regs)
+    {
+        static uint32_t lastFrame = UINT32_MAX;
+        static uintptr_t owner = 0;
+        auto frame = *CTimer::m_frameCount;
+        if (lastFrame != frame)
         {
-            // If this helicopter's light is off and it owned the lock, release it
-            if (pActiveSearchlight == _this)
-            {
-                pActiveSearchlight = nullptr;
-            }
+            // CDynamicEntity::PreRender can call CHeli::PreRender2 immediately, before the deferred
+            // pass in CRenderer::PreRenderEntities. Pick once at the first call, with the helicopter
+            // in ECX, and only carry priority over from the immediately preceding frame.
+            owner = SelectSearchlight(regs.ecx, frame - lastFrame == 1 ? owner : 0);
+            lastFrame = frame;
         }
 
-        shPreRender2.unsafe_fastcall(_this, edx);
+        // The game skips the beam and projector if the frame matches. Leave the frame open
+        // for the selected helicopter and mark it taken for every other one.
+        *lastSearchlightFrame = regs.ecx == owner ? frame - 1 : frame;
     }
 }
 
@@ -1587,42 +1608,38 @@ public:
                     injector::WriteMemory(pattern.count(2).get(i).get<void>(2), &CCamSys::bPlayerMotionBlurMask, true);
             }
 
-            // Fix helicopter searchlights fighting each other when two police helicopters are active on the scene
-            // Note: There are more than one approaches available here for tackling this problem, and many speculations as to why its a problem on PC.
-            //       Technically, there is nothing in the code different between platforms that would make this problematic on PC.
-            //       One plausible theory is that Helicopters might get closer to each other on PC, thus there is a higher chance that they'd both want a shot at the light at the same time.
-            //       The Xbox debug build is also interesting, because it seems like it doesn't try to block the searchlights to one specific helicopter judging by the code.
-            //       Instead, the code should allow both helicopters to set a light independently on the player.
-            //       So we provide a workaround to the problem which should be more defensive and only allow one helicopter to show a light, like originally intended.
-            //       And an option to disable the "limit" altogether, like the almost final build of the game. The downside in this case would be consuming another space in the lights' atlas and the night shadows' atlas (If those are enabled).
+            // Fix police helicopter searchlights flickering when several helicopters follow the player.
+            // On PC and retail Xbox 360, CHeli::PreRender2 lets the first eligible helicopter claim
+            // the searchlight for the frame in single player. The pre-render order can change every
+            // frame, so two helicopters can alternate even when both beams are at full strength.
+            //
+            // Automatic keeps one beam and its projected light together, favoring the previous owner
+            // while it has a clear shot and remains close enough to the target.
+            // All independently bypasses the shared frame check, as in the Xbox 360 bankrelease build.
+            // Each extra helicopter then submits both lights and can take another night shadow slot.
+            if (bFixHelicopterSearchlights == 1 || bFixHelicopterSearchlights == 2)
             {
-                if (bFixHelicopterSearchlights == 1)
-                {
-                    auto pattern = hook::pattern("8B 0D ? ? ? ? 84 C0 8B 47");
-                    if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-                    {
-                        CHeli::dword_1670CD0 = *pattern.get_first<uint32_t*>(2);
-                    }
-                    else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                    {
-                        pattern = hook::pattern("A3 ? ? ? ? F3 0F 10 86 ? ? ? ? 0F BF 4E");
-                        CHeli::dword_1670CD0 = *pattern.get_first<uint32_t*>(1);
-                    }
+                auto gate = hook::pattern("A1 ? ? ? ? 3B 05 ? ? ? ? 0F 84 ? ? ? ? E8 ? ? ? ? F3 0F 10 87");
+                const bool legacy = gate.empty();
+                if (legacy)
+                    gate = hook::pattern("8B 15 ? ? ? ? 3B 15 ? ? ? ? 0F 84 ? ? ? ? E8");
 
-                    pattern = find_pattern("55 8B EC 83 E4 ? 81 EC ? ? ? ? 57 8B F9", "55 8B EC 83 E4 ? 81 EC ? ? ? ? 56 57 8B F1 E8 ? ? ? ? 8B 46");
-                    CHeli::shPreRender2 = safetyhook::create_inline(pattern.get_first(0), CHeli::PreRender2);
-                }
-                else if (bFixHelicopterSearchlights == 2)
+                if (!gate.empty() && bFixHelicopterSearchlights == 2)
+                    injector::MakeNOP(gate.get_first(0), legacy ? 18 : 17, true);
+                else if (!gate.empty())
                 {
-                    auto pattern = hook::pattern("A1 ? ? ? ? 3B 05 ? ? ? ? 0F 84 ? ? ? ? E8 ? ? ? ? F3 0F 10 87");
-                    if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+                    auto preRenderEntities = hook::pattern(legacy
+                        ? "A1 ? ? ? ? 8B 0C B8 8B 11 8B 82 CC 00 00 00 FF D0 83 C7 01 3B FB"
+                        : "A1 ? ? ? ? 8B 0C B0 8B 01 FF 90 CC 00 00 00 8B 45 F8 46 3B F7");
+                    auto preRender2 = hook::pattern(legacy
+                        ? "55 8B EC 83 E4 ? 81 EC ? ? ? ? 56 57 8B F1 E8 ? ? ? ? 8B 46"
+                        : "55 8B EC 83 E4 ? 81 EC ? ? ? ? 57 8B F9");
+                    if (!preRenderEntities.empty() && !preRender2.empty())
                     {
-                        injector::MakeNOP(pattern.get_first(0), 17, true);
-                    }
-                    else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                    {
-                        pattern = hook::pattern("8B 15 ? ? ? ? 3B 15 ? ? ? ? 0F 84 ? ? ? ? E8");
-                        injector::MakeNOP(pattern.get_first(0), 18, true);
+                        CHeli::legacy = legacy;
+                        CHeli::lastSearchlightFrame = *gate.get_first<uint32_t*>(legacy ? 2 : 1);
+                        CHeli::preRenderList = *preRenderEntities.get_first<CHeli::PreRenderList*>(1);
+                        static auto PreRender2Hook = safetyhook::create_mid(preRender2.get_first(0), CHeli::OnPreRender2);
                     }
                 }
             }
