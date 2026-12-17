@@ -588,8 +588,9 @@ namespace CameraAutoCenter
 // get their lights processed after the game's own pass.
 namespace FixtureLights
 {
-    // The game's 35 units, plus how far the camera may move between two searches
-    constexpr float SearchRange = 60.0f;
+    constexpr float LightRange = 35.0f; // CEntity::ProcessLightsForEntity's offscreen allowance
+    constexpr float SearchMargin = 25.0f; // Camera travel between searches
+    constexpr float SearchRange = LightRange + SearchMargin;
     constexpr uint32_t SearchFrames = 15;
 
     struct Fixture
@@ -604,12 +605,45 @@ namespace FixtureLights
 
     float* pCameraPosition = nullptr;
 
-    bool IsNear(uintptr_t entity)
+    uintptr_t (__thiscall* CBaseModelInfo__Get2dEffect)(uintptr_t, int32_t) = nullptr;
+    void (__thiscall* CEntity__TransformIntoWorldSpace)(uintptr_t, float*, const float*) = nullptr;
+
+    bool IsNear(const float* position, float range)
     {
-        auto matrix = *(uintptr_t*)(entity + 0x20);
-        auto position = (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
         auto dx = position[0] - pCameraPosition[0], dy = position[1] - pCameraPosition[1], dz = position[2] - pCameraPosition[2];
-        return dx * dx + dy * dy + dz * dz < SearchRange * SearchRange;
+        return dx * dx + dy * dy + dz * dz <= range * range;
+    }
+
+    // A building's origin can be well outside the light pool. Apply the same allowance at each fixed
+    // light, also keeping the light while the camera is inside its radius. The game still tests the
+    // individual lights against the view and applies their time, room and distance fades.
+    bool HasNearbyLight(uintptr_t entity, uintptr_t model, uint32_t count, float margin)
+    {
+        for (uint32_t i = 0; i < count; i++)
+        {
+            auto effect = CBaseModelInfo__Get2dEffect(model, i);
+            if (!effect)
+                continue;
+            auto vtable = *(uintptr_t**)effect;
+            if (!vtable || !vtable[1] || ((uint8_t (__thiscall*)(uintptr_t))vtable[1])(effect) != 0 || !vtable[3])
+                continue;
+            auto attributes = ((uint8_t* (__thiscall*)(uintptr_t))vtable[3])(effect);
+            if (!attributes)
+                continue;
+
+            // Unbound (-1) and root (0) lights use the fixture's pose for the proximity test.
+            // Leave articulated lights to the game's bone handling.
+            auto bone = *(int32_t*)(attributes + 104);
+            if (bone != -1 && bone != 0)
+                continue;
+
+            auto offset = (const float*)(effect + 4);
+            alignas(16) float local[4] = { offset[0], offset[1], offset[2] }, world[4];
+            CEntity__TransformIntoWorldSpace(entity, world, local);
+            if (IsNear(world, std::max(LightRange, *(float*)(attributes + 56)) + margin))
+                return true;
+        }
+        return false;
     }
 
     // Lampposts are objects, or dummy objects before they become objects; other fixtures are part of the map. The pools
@@ -645,14 +679,20 @@ namespace FixtureLights
             for (auto i = std::max(searchPosition - start, 0); i < size && start + i < end; i++)
             {
                 auto entity = (uintptr_t)pool->GetSlot(i);
-                if (entity && IsNear(entity))
+                if (!entity)
+                    continue;
+                auto matrix = *(uintptr_t*)(entity + 0x20);
+                auto position = (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
+                auto nearOrigin = IsNear(position, SearchRange);
+                if (!nearOrigin && (!CBaseModelInfo__Get2dEffect || !(*(uint32_t*)(entity + 0x28) & 0x10)
+                    || (*(uint32_t*)(entity + 0x24) & 0x8800000) != 0x800000))
+                    continue;
+                auto model = EntityLights::ModelInfo(entity);
+                auto count = model ? EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model) : 0;
+                if (count && (nearOrigin || HasNearbyLight(entity, model, count, SearchMargin)))
                 {
-                    auto modelInfo = EntityLights::ModelInfo(entity);
-                    if (modelInfo && EntityLights::CBaseModelInfo__GetNum2dEffects((void*)modelInfo) > 0)
-                    {
-                        fixtures.push_back({ pool, i, entity, false });
-                        found = true;
-                    }
+                    fixtures.push_back({ pool, i, entity, false });
+                    found = true;
                 }
             }
             start += size;
@@ -1842,6 +1882,32 @@ public:
                 if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
                 {
                     FixtureLights::pCameraPosition = *pattern.get_first<float*>(0x75);
+
+                    auto distance = hook::pattern("0F 2F 15 ? ? ? ? 0F 87 ? ? ? ? F6 C1 C0 74 0F 8B 46 0C F7 D0 23 C2 85 C7");
+                    auto effect = hook::pattern("8B 4C 24 2C 57 E8 ? ? ? ? 8B 4C 24 24 8B F8 83 E1 07");
+                    auto transform = hook::pattern("8D 44 24 40 50 8D 84 24 84 00 00 00 50 8B CE E8 ? ? ? ? F3 0F 10 BC 24 88 00 00 00");
+                    if (distance.size() == 1 && effect.size() == 1 && transform.size() == 1)
+                    {
+                        using namespace FixtureLights;
+                        CBaseModelInfo__Get2dEffect = (decltype(CBaseModelInfo__Get2dEffect))injector::GetBranchDestination(effect.get_first(5)).as_int();
+                        CEntity__TransformIntoWorldSpace = (decltype(CEntity__TransformIntoWorldSpace))injector::GetBranchDestination(transform.get_first(15)).as_int();
+
+                        // CEntity::ProcessLightsForEntity reaches this comparison only when the pre-render mask
+                        // missed. Resume at the phase exclusion test, without changing the entity's visibility.
+                        static auto afterDistance = uintptr_t(distance.get_first(13));
+                        static auto LightDistanceHook = safetyhook::create_mid(distance.get_first(), [](SafetyHookContext& regs)
+                        {
+                            if (regs.xmm2.f32[0] <= LightRange * LightRange || (regs.ecx & 0x80000C0) || EntityLights::gatheringShadows)
+                                return;
+                            auto entity = regs.esi;
+                            auto type = (*(uint32_t*)(entity + 0x28) >> 6) & 0xF;
+                            if (type != 1 && type != 4 && type != 5) // Buildings, objects and dummies
+                                return;
+                            auto model = EntityLights::ModelInfo(entity);
+                            if (model && HasNearbyLight(entity, model, EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model), 0.0f))
+                                regs.eip = afterDistance;
+                        });
+                    }
 
                     static auto ProcessLightsHook = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
                     {
