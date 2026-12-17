@@ -730,6 +730,41 @@ namespace FixtureLights
     }
 }
 
+namespace OffscreenVehicleLights
+{
+    bool (__thiscall* CVehicle__GetVehicleLightsStatus)(uintptr_t) = nullptr;
+
+    bool ShouldProcess(uintptr_t vehicle)
+    {
+        auto type = *(uint32_t*)(vehicle + 0x1304);
+        if (type != VEHICLETYPE_AUTOMOBILE && type != VEHICLETYPE_BIKE)
+            return false;
+        auto matrix = *(uintptr_t*)(vehicle + 0x20);
+        auto render = *(uintptr_t*)(vehicle + 0x34);
+        if (!matrix || !render || !*(uintptr_t*)(render + 4) || !EntityLights::ModelInfo(vehicle))
+            return false;
+
+        // Keep nearby traffic's light state current. Between 20 and 50 metres only process active
+        // sources. DoVehicleLights still applies damage, distance fades and individual light culling.
+        auto position = (const float*)(matrix + 0x30);
+        if (!FixtureLights::IsNear(position, 50.0f) || (void*)vehicle == FindPlayerVehicle(0))
+            return false;
+        if (FixtureLights::IsNear(position, 20.0f))
+            return true;
+
+        auto lights = *(uint8_t*)(vehicle + 0x10C2) & 3; // 1 forces off, 2 forces on
+        if (lights == 2 || (*(uint8_t*)(vehicle + 0xF1E) & 0x20)) // Forced on or siren
+            return true;
+        if (!(*(uint8_t*)(vehicle + 0xF14) & 8)) // Engine off
+            return false;
+        if (*(uint32_t*)(vehicle + 0xF2C) > *CTimer::m_snTimeInMilliseconds || (*(uint8_t*)(vehicle + 0xF19) & 2))
+            return true;
+
+        // The stored light bit isn't updated while the vehicle is skipped.
+        return lights != 1 && ((*(uint8_t*)(vehicle + 0xF15) & 1) || CVehicle__GetVehicleLightsStatus(vehicle));
+    }
+}
+
 // TV videos are Bink movies that Bink decodes straight into the textures shown on the screen. The game gives Bink the
 // pointers from one lock of each texture when the movie opens; each frame it locks only the textures of the frame being
 // decoded and never hands Bink the new pointers. Bink also reads the previous frame, from textures that aren't locked.
@@ -1921,6 +1956,25 @@ public:
                     static auto BeforeCoronaPushHook = safetyhook::create_mid(pattern.get_first(17), [](SafetyHookContext&)
                     {
                         FixtureLights::ProcessSkipped();
+                    });
+                }
+            }
+
+            // CVehicle::DoVehicleLights tests the vehicle body before it even builds the beams. A car
+            // behind the camera can still light the road in front, including through a tunnel portal.
+            {
+                auto visibility = hook::pattern("85 46 08 0F 84 ? ? ? ? A1 ? ? ? ? 3B 86 2C 0F 00 00 73 0B");
+                auto status = hook::pattern("E8 ? ? ? ? 8A 96 15 0F 00 00 8A F2 8A E0 80 E6 01 3A E6");
+                if (FixtureLights::pCameraPosition && visibility.size() == 1 && status.size() == 1)
+                {
+                    using namespace OffscreenVehicleLights;
+                    CVehicle__GetVehicleLightsStatus = (decltype(CVehicle__GetVehicleLightsStatus))injector::GetBranchDestination(status.get_first()).as_int();
+                    static auto afterVisibility = uintptr_t(visibility.get_first(9));
+                    static auto VehicleLightVisibilityHook = safetyhook::create_mid(visibility.get_first(3), [](SafetyHookContext& regs)
+                    {
+                        constexpr uint32_t FLAG_ZF = 1u << 6;
+                        if ((regs.eflags & FLAG_ZF) && !EntityLights::gatheringShadows && ShouldProcess(regs.esi))
+                            regs.eip = afterVisibility;
                     });
                 }
             }
