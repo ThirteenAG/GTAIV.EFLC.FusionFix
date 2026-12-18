@@ -318,7 +318,7 @@
   "TEMPORAL.FSRSharpness": "Netteté FSR",
   "TEMPORAL.FSRSharpness.description": "Accentuation FSR. Le FSR nécessite AMD FSR depuis la page Améliorations graphiques de FusionFixHub.",
   "TEMPORAL.JitterPhases": "Phases de jitter",
-  "TEMPORAL.JitterPhases.description": "Longueur de la séquence de jitter sous-pixel de la caméra ; le DLAA utilise au moins 32 et le FSR en résolution native au moins 8.",
+  "TEMPORAL.JitterPhases.description": "Nombre de décalages sous-pixel de la caméra que parcourent le TAA, le DLAA et le FSR. Tous les modes utilisent la même longueur.",
   "TEMPORAL.ObjectMotionVectors": "Vecteurs de mouvement des objets",
   "TEMPORAL.ObjectMotionVectors.description": "Vecteurs de mouvement pour les personnes, véhicules et objets en mouvement.",
   "TEMPORAL.SkinnedMotionVectors": "Vecteurs de mouvement des modèles animés",

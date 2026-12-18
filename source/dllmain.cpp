@@ -22,6 +22,7 @@ namespace DeviceChange
 {
     std::atomic<bool> bChanging = false;
     std::atomic<int32_t> nFrameWork = 0;
+    std::mutex frameWorkMutex;
 
     // Update thread, the game's lost-device callbacks: before it releases its resources
     void __fastcall OnLost()
@@ -37,9 +38,20 @@ namespace DeviceChange
         bChanging = false;
     }
 
+    // Update thread: the game binds the scene's depth buffer once, when it creates it, and every frame relies on that binding.
+    // End-of-frame work saves the bound depth buffer and restores it afterwards, so a bind in between would be undone: the sky
+    // and the mission markers would then be drawn with the depth buffer of some other target.
+    injector::hook_back<void(__cdecl*)(IDirect3DSurface9*)> hbBindSceneDepth;
+    void __cdecl BindSceneDepth(IDirect3DSurface9* surface)
+    {
+        std::lock_guard lock(frameWorkMutex);
+        hbBindSceneDepth.fun(surface);
+    }
+
     // Render thread, at the game's last EndScene of a frame
     void EndScene(LPDIRECT3DDEVICE9 device)
     {
+        std::lock_guard lock(frameWorkMutex);
         nFrameWork++;
         if (!bChanging)
         {
@@ -172,6 +184,10 @@ void Init()
             }
         }; injector::MakeInline<AuxEndSceneHook>(pattern.get_first(0));
     }
+
+    // The end of CDeferredLightingHelper::CreateGBufferTargets
+    pattern = find_pattern("FF 35 ? ? ? ? E8 ? ? ? ? 83 C4 04 E8 ? ? ? ? 5F 83 C4 38 C3", "A1 ? ? ? ? 50 E8 ? ? ? ? 83 C4 04 E8 ? ? ? ? 5E 5B 5F 83 C4 38 C3");
+    DeviceChange::hbBindSceneDepth.fun = injector::MakeCALL(pattern.get_first(6), DeviceChange::BindSceneDepth, true).get();
 
     pattern = find_pattern("C6 05 ? ? ? ? ? 85 C0 74 02 FF D0 E8", "C6 05 ? ? ? ? ? 74 02 FF D0 E8");
     static auto ActivateAppHook = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)

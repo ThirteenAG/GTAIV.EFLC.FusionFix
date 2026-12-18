@@ -2024,7 +2024,8 @@ namespace FusionFixGraphicsApi
     // On Vulkan, whether the game may use HDR output in this run: asked once, when DXVK creates its Vulkan instance
     // (the game's Direct3DCreate9). True names DXVK's instance so that the driver presents its swap chains in HDR
     // (detail::VkCreateInstance); a run started without it shows HDR colour spaces as SDR. Call it from the plugin's
-    // init, e.g. with "HDR is on, or a display is in HDR mode" (AnyDisplayHdr).
+    // init, e.g. with "HDR is on, or a display is in HDR mode" (AnyDisplayHdr). Never asked under Wine, where DXGI can be
+    // DXVK too: asking it while DXVK creates an instance or resets a device would wait for DXVK itself.
     inline void SetVulkanHdr(std::function<bool()> wanted)
     {
         auto& s = detail::Get();
@@ -2032,10 +2033,13 @@ namespace FusionFixGraphicsApi
         s.vulkanHdr = std::move(wanted);
     }
 
-    // Whether DXVK's instance of this run was created for HDR output (SetVulkanHdr)
+    // Whether DXVK's instance of this run can present in HDR: created for HDR output (SetVulkanHdr), or, under Wine, the
+    // system's DXVK as it is. That one enables the HDR colour spaces itself when Wine offers them, and no driver goes
+    // by its engine name; the swap chain tells whether the display has them (CheckColorSpaceSupport).
     inline bool VulkanHdrPresentable()
     {
-        return detail::Get().vulkanHdrInstance;
+        auto& s = detail::Get();
+        return s.vulkanHdrInstance || s.status.systemDxvk;
     }
 
     // Whether a display of the system is in HDR mode (Windows HDR on), through DXGI (loaded by its full path)

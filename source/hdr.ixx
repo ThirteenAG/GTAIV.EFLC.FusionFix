@@ -63,6 +63,7 @@ public:
     static inline float fPeak = 1000.0f;
     static inline float fPaperWhite = 200.0f;
     static inline float fRollOffStart = 0.8f;
+    // The game's present parameters (static): it creates and resets its device with them
     static inline D3DPRESENT_PARAMETERS* pPresentParams = nullptr;
     static inline D3DFORMAT OriginalBackBufferFormat = D3DFMT_UNKNOWN;
 
@@ -77,11 +78,7 @@ public:
     static inline int32_t nResetRequests = 0;         // whether one is still to come
     static inline bool bResetPending = false;
     static inline DWORD nResetRequestTick = 0;
-    static inline UINT nBackBufferWidth = 0;
-    static inline UINT nBackBufferHeight = 0;
-    // The present parameters the game resets the device with (its own, static), and whether its fullscreen is a window
-    // over the monitor since the last Reset (ApplyResetWindowMode)
-    static inline D3DPRESENT_PARAMETERS* pResetParams = nullptr;
+    // Whether the game's fullscreen is a window over the monitor since the last Reset (ApplyResetWindowMode)
     static inline bool bForcedWindowed = false;
     static inline IDirect3DDevice9* pStatusDevice = nullptr;
     static inline ID3D12Device* pD3D12Device = nullptr;
@@ -129,7 +126,7 @@ public:
     {
         if (gWnd)
             return gWnd;
-        return pPresentParams && pPresentParams->hDeviceWindow ? pPresentParams->hDeviceWindow : GetDesktopWindow();
+        return pPresentParams->hDeviceWindow ? pPresentParams->hDeviceWindow : GetDesktopWindow();
     }
 
     // Whether the game window's display is in HDR mode. Cheap: the driver keeps DXGI's outputs until they change.
@@ -239,9 +236,7 @@ public:
     // every Reset). The game keeps its fullscreen state (Alt+Enter and the menu work as usual).
     static void ApplyResetWindowMode()
     {
-        auto pp = pResetParams;
-        if (!pp)
-            return;
+        auto pp = pPresentParams;
         bool forced = GameFullscreen();
         if (forced)
         {
@@ -309,9 +304,8 @@ public:
     {
         if (!pRequestedWidth || *pRequestedWidth != 0)
             return false;
-        // The game's present parameters (Vulkan: CreateDevice), or the back buffer's size of the last frame
-        UINT width = pPresentParams ? pPresentParams->BackBufferWidth : nBackBufferWidth;
-        UINT height = pPresentParams ? pPresentParams->BackBufferHeight : nBackBufferHeight;
+        UINT width = pPresentParams->BackBufferWidth;
+        UINT height = pPresentParams->BackBufferHeight;
         if (!width || !height)
             return false;
         *pRequestedHeight = static_cast<int32_t>(height);
@@ -400,9 +394,6 @@ public:
 
     static void ApplyBackBufferFormat(D3DPRESENT_PARAMETERS* pp)
     {
-        if (!pp)
-            return;
-
         if (pp->BackBufferFormat != D3DFMT_A16B16G16R16F)
             OriginalBackBufferFormat = pp->BackBufferFormat;
 
@@ -415,10 +406,14 @@ public:
         bBackBufferFloat = pp->BackBufferFormat == D3DFMT_A16B16G16R16F;
     }
 
+    // DXVK's objects share one vtable, so this sees the devices of every module in the process, such as the Steam
+    // overlay's. Only the game's, created with its own present parameters, is changed.
     static inline HRESULT(__stdcall* RealCreateDevice)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**) = nullptr;
     static HRESULT __stdcall CreateDevice(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags, D3DPRESENT_PARAMETERS* pp, IDirect3DDevice9** device)
     {
-        pPresentParams = pp;
+        if (pp != pPresentParams)
+            return RealCreateDevice(d3d, adapter, type, window, flags, pp, device);
+
         ApplyBackBufferFormat(pp);
 
         // The game's first attempt asks for a pure device without a vertex-processing mode (0x14).
@@ -428,14 +423,14 @@ public:
             flags = (flags & ~D3DCREATE_PUREDEVICE) | D3DCREATE_HARDWARE_VERTEXPROCESSING;
 
         auto hr = RealCreateDevice(d3d, adapter, type, window, flags, pp, device);
-        if (FAILED(hr) && pp && pp->BackBufferFormat == D3DFMT_A16B16G16R16F && OriginalBackBufferFormat != D3DFMT_UNKNOWN)
+        if (FAILED(hr) && pp->BackBufferFormat == D3DFMT_A16B16G16R16F && OriginalBackBufferFormat != D3DFMT_UNKNOWN)
         {
             // HDR back buffer refused, keep the game running in SDR
             pp->BackBufferFormat = OriginalBackBufferFormat;
             hr = RealCreateDevice(d3d, adapter, type, window, flags, pp, device);
         }
 
-        bBackBufferFloat = SUCCEEDED(hr) && pp && (OnDriver() ? DriverWanted() : pp->BackBufferFormat == D3DFMT_A16B16G16R16F);
+        bBackBufferFloat = SUCCEEDED(hr) && (OnDriver() ? DriverWanted() : pp->BackBufferFormat == D3DFMT_A16B16G16R16F);
         nAppliedState = -1;
         return hr;
     }
@@ -674,8 +669,6 @@ public:
 
         D3DSURFACE_DESC desc{};
         backBuffer->GetDesc(&desc);
-        nBackBufferWidth = desc.Width;
-        nBackBufferHeight = desc.Height;
         // On the driver the game's back buffer keeps its 8-bit format, the driver tells (ApplyColorSpace)
         if (!OnDriver())
             bBackBufferFloat = desc.Format == D3DFMT_A16B16G16R16F;
@@ -859,6 +852,7 @@ public:
             // offers only Off. The driver's window decision is asked at every device creation and Reset.
             // Vulkan: the driver presents DXVK's swap chains in HDR only when its instance is made for it, when the game
             // creates its Direct3D object: with HDR on, or a display in HDR mode (turning HDR on later then works too)
+            // Under Wine the system's DXVK needs neither: the display server composes its swap chains
             FusionFixGraphicsApi::SetVulkanHdr([] { return IsEnabled() || FusionFixGraphicsApi::AnyDisplayHdr(); });
             Driver = FusionFixGraphicsApi::Running() == FusionFixGraphicsApi::Api::D3D9On12 ? FusionFixGraphicsApi::HdrOutput() : FusionFixGraphicsApi::HdrOutputFunctions{};
             if (OnDriver())
@@ -867,11 +861,11 @@ public:
                 // recovery, the D3D9 runtime can retain ownership of this HWND even after Reset
                 // succeeds, preventing the driver from creating the HDR flip swap chain.
                 FusionFixGraphicsApi::SetWindowedOnDriver([] { return true; });
-                // The game's present parameters, pushed for its Reset call (dllmain.cpp's reset hooks are next to it)
-                // A Reset call that dllmain.cpp doesn't hook (its hooks change the bytes of the others)
-                auto resetCall = find_pattern("A1 ? ? ? ? 68 ? ? ? ? 8B 08 50 FF 51 40 85 C0", "8B 08 8B 51 40 68 ? ? ? ? 50 FF D2 3B C3");
-                pResetParams = *resetCall.get_first<D3DPRESENT_PARAMETERS*>(6);
             }
+            // The game's present parameters, pushed for its Reset call. One that dllmain.cpp doesn't hook (its hooks
+            // change the bytes of the others).
+            auto resetCall = find_pattern("A1 ? ? ? ? 68 ? ? ? ? 8B 08 50 FF 51 40 85 C0", "8B 08 8B 51 40 68 ? ? ? ? 50 FF D2 3B C3");
+            pPresentParams = *resetCall.get_first<D3DPRESENT_PARAMETERS*>(6);
             // The saved choice comes back once it's available, checked when the game has its Direct3D object and when
             // the menu opens.
             FusionFixSettings.SetAvailability(PreferenceName, [](int32_t value) -> bool
