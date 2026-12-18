@@ -10,7 +10,7 @@ import common;
 import settings;
 
 // The graphics API, MAIN.GraphicsAPI: 0 DirectX 9, 1 Vulkan (DXVK as vulkan.dll next to the exe), 2 DirectX 12 (Fusion
-// Fix's D3D9On12 driver next to the exe). Fusion Fix no longer has a d3d9.dll proxy for it and reads no d3d9.cfg: the
+// Fix's D3D9On12 driver next to the exe), 3 native DirectX 9Ex. Fusion Fix no longer has a d3d9.dll proxy for it and reads no d3d9.cfg: the
 // plugin applies it itself with source/upscaler/graphics_api.h (which explains how), from Init() in
 // dllmain.cpp, the first thing it does. That runs when the Ultimate ASI Loader starts the plugins at the game's entry
 // point (or, for exes that unpack themselves, as soon as the code is unpacked), long before WinMain creates the window
@@ -38,7 +38,7 @@ export void InstallGraphicsApi()
         // The player's choice as stored: State() tells why another API runs
         int32_t wanted = 0;
         asi_settings::detail::ParseInt(plugin.Wanted("MAIN.GraphicsAPI"), wanted);
-        options.api = static_cast<FusionFixGraphicsApi::Api>(std::clamp(wanted, 0, 2));
+        options.api = static_cast<FusionFixGraphicsApi::Api>(wanted >= 0 && wanted <= 3 ? wanted : 0);
         if (!plugin.CfgPath().empty())
         {
             options.markerFolder = plugin.CfgPath().parent_path();
@@ -70,6 +70,28 @@ export void InstallGraphicsApi()
             // The game starts on this value: the menu doesn't ask for a restart
             CSettings::RestartBaseline("MAIN.GraphicsAPI");
         };
+        if (!FusionFixGraphicsApi::OnWine())
+        {
+            auto result = hook::pattern("85 C0 74 0E C6 05 ? ? ? ? 01 C6 05 ? ? ? ? 01 80 3D ? ? ? ? 00");
+            options.native9ExAvailable = result.size() == 1;
+            if (options.native9ExAvailable && options.api == FusionFixGraphicsApi::Api::Direct3D9Ex)
+            {
+                static auto presentComplete = reinterpret_cast<uintptr_t>(result.get_first(18));
+                static auto presentStatus = safetyhook::create_mid(result.get_first(4), [](SafetyHookContext& regs)
+                {
+                    // IV's lost-device path clears pending display requests. A 9Ex mode change can still present.
+                    if (regs.eax == S_PRESENT_MODE_CHANGED)
+                    {
+                        regs.eax = D3D_OK;
+                        regs.eip = presentComplete;
+                    }
+                });
+                options.native9ExAvailable = static_cast<bool>(presentStatus);
+            }
+        }
         FusionFixGraphicsApi::Install(options);
+        // The menu checks availability before startup discovers native 9Ex support.
+        plugin.Refresh("MAIN.GraphicsAPI");
+        CSettings::RestartBaseline("MAIN.GraphicsAPI");
     });
 }

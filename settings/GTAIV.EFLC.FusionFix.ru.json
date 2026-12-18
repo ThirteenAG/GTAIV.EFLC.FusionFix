@@ -135,7 +135,7 @@
   "MAIN.CameraShake.description": "Камера трясется на скорости и при взрывах.",
   "MAIN.ConfineCursor.description": "Удерживает курсор мыши в окне игры, пока игра активна, чтобы он не мог перейти на другой монитор.",
   "MAIN.Definition.description": "Более четкое изображение, игровая настройка «Четкость».",
-  "MAIN.GraphicsAPI.description": "DirectX 9 — собственный рендерер игры. Vulkan (DXVK) обычно самый быстрый. DirectX 12 запускает игру через D3D9On12 (специальная сборка). FusionFixHub устанавливает DXVK и D3D9On12 на странице «Graphics enhancements». Если Vulkan или DirectX 12 не запускается, при следующем запуске используется DirectX 9.",
+  "MAIN.GraphicsAPI.description": "DirectX 9 — собственный рендерер игры. Vulkan (DXVK) обычно самый быстрый. DirectX 12 запускает игру через D3D9On12 (специальная сборка). FusionFixHub устанавливает DXVK и D3D9On12 на странице «Graphics enhancements». Если Vulkan или DirectX 12 не запускается, при следующем запуске используется DirectX 9. В Windows DirectX 9Ex может сохранить доступ к кэшу шейдеров после Alt+Tab в эксклюзивном полноэкранном режиме.",
   "MAIN.MotionBlur.description": "Сила размытия при движении.",
   "MAIN.RecoilFix": "Исправление отдачи",
   "MAIN.RecoilFix.description": "Отдача на клавиатуре и мыши работает так же, как на геймпаде.",

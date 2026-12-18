@@ -2502,7 +2502,7 @@ public:
         // sets this back (the crash guard of graphics_api.h).
         SetAvailability("PREF_GRAPHICSAPI", [](int32_t value) -> bool
         {
-            return FusionFixGraphicsApi::Available(static_cast<FusionFixGraphicsApi::Api>(std::clamp(value, 0, 2)));
+            return FusionFixGraphicsApi::Available(static_cast<FusionFixGraphicsApi::Api>(value));
         });
         InitializeMenuAPI();
         RegisterMenuRows();

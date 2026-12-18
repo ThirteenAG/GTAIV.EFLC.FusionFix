@@ -48,6 +48,7 @@ namespace FusionFixGraphicsApi
         Direct3D9 = 0,
         Vulkan = 1,
         D3D9On12 = 2,       // DirectX 12
+        Direct3D9Ex = 3,
     };
 
     constexpr const wchar_t* DxvkFileName = L"vulkan.dll";
@@ -67,6 +68,8 @@ namespace FusionFixGraphicsApi
 
     inline const char* Name(Api api)
     {
+        if (api == Api::Direct3D9Ex)
+            return "DirectX 9Ex";
         return api == Api::Vulkan ? "Vulkan" : api == Api::D3D9On12 ? "DirectX 12" : "DirectX 9";
     }
 
@@ -114,6 +117,7 @@ namespace FusionFixGraphicsApi
     struct Options
     {
         Api api = Api::Direct3D9;                       // the player's choice (the stored value, not the one in effect)
+        bool native9ExAvailable = false;                // the game can handle 9Ex Present notifications
         std::filesystem::path markerFolder;             // the folder of the settings file; empty: no crash guard
         std::wstring markerName;                        // e.g. L"GTAIV.EFLC.FusionFix"
         std::wstring product = L"Fusion Fix";           // the notice's title
@@ -447,7 +451,10 @@ namespace FusionFixGraphicsApi
             result.found = true;
             auto newline = text.find('\n');
             auto first = text.substr(0, newline);
-            result.api = first == "1" ? Api::Vulkan : first == "2" ? Api::D3D9On12 : Api::Direct3D9;
+            if (first == "3")
+                result.api = Api::Direct3D9Ex;
+            else
+                result.api = first == "1" ? Api::Vulkan : first == "2" ? Api::D3D9On12 : Api::Direct3D9;
             result.reason = newline == std::string::npos ? std::string() : text.substr(newline + 1);
             if (result.reason.size() > 300)
                 result.reason.resize(300);
@@ -463,6 +470,7 @@ namespace FusionFixGraphicsApi
 
         struct Availability
         {
+            bool native9Ex = false;
             bool vulkan = false;            // vulkan.dll is DXVK (FusionFixHub's build or the player's own)
             bool driver = false;            // Fusion Fix's d3d9on12.dll and dxbcSigner.dll are next to the exe
             bool on12Runtime = false;       // the system's d3d9.dll has Direct3DCreate9On12 (Windows 10 and later)
@@ -497,7 +505,13 @@ namespace FusionFixGraphicsApi
                     return d;
                 }
             }
-            if (requested == Api::Vulkan && !available.vulkan)
+            if (requested == Api::Direct3D9Ex && !available.native9Ex)
+            {
+                d.effective = Api::Direct3D9;
+                d.setBack = true;
+                d.why = "native DirectX 9Ex is unavailable";
+            }
+            else if (requested == Api::Vulkan && !available.vulkan)
             {
                 d.effective = Api::Direct3D9;
                 if (!available.vulkanWhy.empty())
@@ -545,11 +559,14 @@ namespace FusionFixGraphicsApi
 
         inline std::wstring NoticeText(Api failed, const std::string& reason, const std::wstring& wrapper, bool customDxvk = false)
         {
-            std::wstring text = failed == Api::D3D9On12 ? L"DirectX 12 couldn't start" : L"Vulkan (DXVK) couldn't start";
+            auto label = failed == Api::Vulkan ? std::wstring(L"Vulkan (DXVK)") : Widen(Name(failed));
+            std::wstring text = label + L" couldn't start";
             if (!reason.empty())
                 text += L" (" + Widen(reason) + L")";
             text += L".\n\nThe game runs on DirectX 9 now, and Graphics API is set back to DirectX 9. ";
-            if (failed == Api::D3D9On12)
+            if (failed == Api::Direct3D9Ex)
+                text += L"You can choose DirectX 9Ex again in the graphics menu.";
+            else if (failed == Api::D3D9On12)
                 text += L"You can choose DirectX 12 again in the game's options or in FusionFixHub, for example after installing or updating D3D9On12 on the hub's Graphics enhancements page.";
             else if (customDxvk)
                 text += L"vulkan.dll in the game folder is your own DXVK build. You can choose Vulkan again in the game's options or in FusionFixHub, for example after updating the graphics driver or that build.";
@@ -557,7 +574,7 @@ namespace FusionFixGraphicsApi
                 text += L"You can choose Vulkan again in the game's options or in FusionFixHub, for example after updating the graphics driver, or DXVK on the hub's Graphics enhancements page.";
             if (!wrapper.empty())
                 text += L"\n\nThe game folder has a third-party d3d9.dll (" + wrapper + L"). If it doesn't work with " +
-                    (failed == Api::D3D9On12 ? L"DirectX 12" : L"Vulkan") + L", remove it or keep DirectX 9.";
+                    label + L", remove it or keep DirectX 9.";
             return text;
         }
 
@@ -690,6 +707,7 @@ namespace FusionFixGraphicsApi
             bool driverTried = false;
             Create9 systemCreate9 = nullptr;
             Create9Ex systemCreate9Ex = nullptr;
+            SlotHook nativeCreateDevice, nativeReset;
             Create9On12 systemCreate9On12 = nullptr;
             Create9On12Ex systemCreate9On12Ex = nullptr;
             std::filesystem::path marker;
@@ -998,6 +1016,8 @@ namespace FusionFixGraphicsApi
             return original ? original(device, parameters, mode) : E_FAIL;
         }
 
+        inline HRESULT WINAPI NativeReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* p);
+
         inline void AfterCreateDevice(HRESULT hr, IDirect3DDevice9* device, bool extended, const D3DPRESENT_PARAMETERS* parameters)
         {
             auto& s = Get();
@@ -1009,7 +1029,10 @@ namespace FusionFixGraphicsApi
                 std::lock_guard lock(s.mutex);
                 if (std::find(s.devices.begin(), s.devices.end(), device) == s.devices.end())
                     s.devices.push_back(device);
-                s.reset.Install(device, 16, reinterpret_cast<void*>(&Reset), s.system);
+                if (s.status.effective == Api::Direct3D9Ex)
+                    s.nativeReset.Install(device, 16, reinterpret_cast<void*>(&NativeReset));
+                else
+                    s.reset.Install(device, 16, reinterpret_cast<void*>(&Reset), s.system);
                 s.present.Install(device, 17, reinterpret_cast<void*>(&Present), s.system);
                 if (extended)
                 {
@@ -1558,6 +1581,44 @@ namespace FusionFixGraphicsApi
         // -------------------------------------------------------------------------------------------------------------
         // The imports' replacements
 
+        inline D3DDISPLAYMODEEX FullscreenMode(const D3DPRESENT_PARAMETERS& p)
+        {
+            return { sizeof(D3DDISPLAYMODEEX), p.BackBufferWidth, p.BackBufferHeight, p.FullScreen_RefreshRateInHz,
+                p.BackBufferFormat, D3DSCANLINEORDERING_UNKNOWN };
+        }
+
+        inline HRESULT WINAPI NativeReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* p)
+        {
+            IDirect3DDevice9Ex* ex = nullptr;
+            if (p && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&ex))))
+            {
+                auto mode = FullscreenMode(*p);
+                auto hr = ex->ResetEx(p, p->Windowed ? nullptr : &mode);
+                ex->Release();
+                return hr;
+            }
+            auto original = reinterpret_cast<ResetFn>(Get().nativeReset.Original(device));
+            return original ? original(device, p) : D3DERR_INVALIDCALL;
+        }
+
+        inline HRESULT WINAPI NativeCreateDevice(IDirect3D9* api, UINT adapter, D3DDEVTYPE type, HWND window,
+            DWORD flags, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9** out)
+        {
+            IDirect3D9Ex* ex = nullptr;
+            if (p && out && SUCCEEDED(api->QueryInterface(IID_PPV_ARGS(&ex))))
+            {
+                auto mode = FullscreenMode(*p);
+                IDirect3DDevice9Ex* device = nullptr;
+                auto hr = ex->CreateDeviceEx(adapter, type, window, flags, p, p->Windowed ? nullptr : &mode, &device);
+                ex->Release();
+                AfterCreateDevice(hr, device, true, p);
+                *out = device;
+                return hr;
+            }
+            auto original = reinterpret_cast<CreateDeviceFn>(Get().nativeCreateDevice.Original(api));
+            return original ? original(api, adapter, type, window, flags, p, out) : D3DERR_INVALIDCALL;
+        }
+
         inline IDirect3D9* WINAPI Direct3DCreate9(UINT sdk)
         {
             auto& s = Get();
@@ -1573,6 +1634,19 @@ namespace FusionFixGraphicsApi
             {
                 if (auto d3d = CreateOn12(sdk))
                     return d3d;
+            }
+            else if (s.status.effective == Api::Direct3D9Ex)
+            {
+                IDirect3D9Ex* ex = nullptr;
+                if (SUCCEEDED(s.systemCreate9Ex(sdk, &ex)))
+                {
+                    std::lock_guard lock(s.mutex);
+                    s.nativeCreateDevice.Install(ex, 16, reinterpret_cast<void*>(&NativeCreateDevice));
+                    if (s.nativeCreateDevice.Original(ex))
+                        return ex;
+                    ex->Release();
+                }
+                FallBack("native Direct3DCreate9Ex or its CreateDevice hook failed");
             }
             return s.systemCreate9 ? s.systemCreate9(sdk) : nullptr;
         }
@@ -1851,6 +1925,7 @@ namespace FusionFixGraphicsApi
         switch (api)
         {
         case Api::Direct3D9: return true;
+        case Api::Direct3D9Ex: return detail::Get().options.native9ExAvailable && detail::Get().systemCreate9Ex;
         case Api::Vulkan: return VulkanAvailable();
         case Api::D3D9On12: return !OnWine() && On12RuntimeAvailable() && DriverAvailable();
         }
@@ -1877,6 +1952,7 @@ namespace FusionFixGraphicsApi
             }
             detail::Availability available;
             available.wine = OnWine();
+            available.native9Ex = options.native9ExAvailable && s.systemCreate9Ex && !available.wine;
             if (options.api == Api::Vulkan && available.wine)
             {
                 // The system's DXVK; vulkan.dll stays unused (a second DXVK in the process hung Proton)
@@ -1970,7 +2046,7 @@ namespace FusionFixGraphicsApi
         }
         detail::PatchAll();
         // The system's DXVK is the backend itself: its objects aren't sent elsewhere
-        if ((s.status.effective != Api::Direct3D9 || s.noticePending) && !s.status.systemDxvk)
+        if ((s.status.effective == Api::Vulkan || s.status.effective == Api::D3D9On12 || s.noticePending) && !s.status.systemDxvk)
             detail::PatchSystemObjects();
         // The notice names a wrapper found only now
         if (s.noticePending && !s.noticeShown)
