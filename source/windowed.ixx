@@ -279,6 +279,14 @@ public:
                 bSkipWindowedCallback1 = false;
             });
 
+            // 1.2.0.43 and 1.2.0.59 also start the mode change at once, from the window procedure. The loading loops then reset
+            // the device while the render thread is still drawing the loading screen: the Reset fails (DD3D80) or the frame
+            // draws with buffers that are gone. Without it the render thread starts the change after presenting the frame, as
+            // in the older versions and as for a new window size
+            pattern = hook::pattern("C6 05 ? ? ? ? 01 0F 94 05 ? ? ? ? C6 05 ? ? ? ? 01 FF 75 14");
+            if (!pattern.empty())
+                injector::MakeNOP(pattern.get_first(), 7);
+
             pattern = find_pattern("C6 05 ? ? ? ? ? FF 75 14", "C6 05 ? ? ? ? ? 0F 94 05 ? ? ? ? FF 75 14", "C6 05 ? ? ? ? 01 8B 54 24 1C", "C6 05 ? ? ? ? ? FF 15 ? ? ? ? 5F");
             static auto AltEnterHandlerHook = safetyhook::create_mid(pattern.get_first(),
             [](SafetyHookContext& ctx)
