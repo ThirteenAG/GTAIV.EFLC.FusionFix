@@ -4817,9 +4817,9 @@ public:
     {
         FusionFix::onInitEvent() += []()
         {
+            // Complete Edition only: the older executables keep the languages of their own releases
             auto discovery = hook::pattern("80 3D ? ? ? ? 6A 56 8B F1 0F 84 ? ? ? ? 80 3D ? ? ? ? 00 0F 85 ? ? ? ?");
-            auto language = hook::pattern("83 FE 05 75 14 80 3D ? ? ? ? 00 B9 06 00 00 00 B8 01 00 00 00 0F 45 C8");
-            if (discovery.size() != 1 || language.size() != 1)
+            if (discovery.empty()) // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
                 return;
 
             // Use the CE Russian layouts for TLAD gang status and TBoGT QUB3D.
@@ -4844,6 +4844,7 @@ public:
             injector::MakeNOP(discovery.get_first(23), 6, true);
 
             // CFrontEnd::ProcessMenuInput uses this count for unlocked installations.
+            auto language = hook::pattern("83 FE 05 75 14 80 3D ? ? ? ? 00 B9 06 00 00 00 B8 01 00 00 00 0F 45 C8");
             injector::WriteMemory<uint8_t>(language.get_first(13), eLANG_JAPANESE + 1, true);
         };
 
@@ -5288,14 +5289,13 @@ public:
                     return shGetLanguageFromSystemLanguage.call<int>();
                 };
 
-                auto pattern = find_pattern<2>(
+                auto pattern = find_pattern(
                     "83 EC ? A1 ? ? ? ? 33 C4 89 44 24 ? A1 ? ? ? ? 8B 0D ? ? ? ? 53 55 56 33 ED 57 33 FF 85 C0 0F 45 E8",  // 1.2.0.43, 1.2.0.59
                     "83 EC 74 A1 ? ? ? ? 33 C4 89 44 24 70 A1 ? ? ? ? 53 55 56 57 33 FF 33 ED 85 C0",                       // 1.2.0.32
                     "56 33 F6 FF 15 ? ? ? ? 25 FF 03 00 00 83 C0 F9 83 F8 12 77",                                           // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
                     "FF 15 ? ? ? ? 80 3D ? ? ? ? 00 B8 05 00 00 00 74 05 B8 06 00 00 00 C3",                                // 1.0.6.1, 1.0.7.1 (Russian)
                     "FF 15 ? ? ? ? B8 06 00 00 00 C3");                                                                     // 1.0.5.2, 1.0.6.2 (Japanese)
-                if (pattern.size() == 1)
-                    shGetLanguageFromSystemLanguage = safetyhook::create_inline(pattern.get_first(0), static_cast<int(*)()>(GetConfiguredLanguage));
+                shGetLanguageFromSystemLanguage = safetyhook::create_inline(pattern.get_first(0), static_cast<int(*)()>(GetConfiguredLanguage));
             }
         };
 

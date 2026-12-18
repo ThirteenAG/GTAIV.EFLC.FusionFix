@@ -23,7 +23,7 @@ export bool japaneseEpisodesEnabled = false;
 void LoadAdditionalIVText(cStringContainer& container, const std::filesystem::path& path)
 {
     const auto& iv = std::as_const(container.m_missionTables)["IV"];
-    if (!iv || !_dwCurrentEpisode || *_dwCurrentEpisode != 0)
+    if (!iv || *_dwCurrentEpisode != 0)
         return;
 
     cStringContainer language(KEYTYPE_JENKINS, true, false);
