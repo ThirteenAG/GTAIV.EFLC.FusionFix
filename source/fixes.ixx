@@ -625,8 +625,6 @@ namespace FixtureLights
             if (!effect)
                 continue;
             auto vtable = *(uintptr_t**)effect;
-            if (!vtable || !vtable[1] || !vtable[3])
-                continue;
             auto GetType = (uint8_t (__thiscall*)(uintptr_t))vtable[1];
             auto GetLight = (uint8_t* (__thiscall*)(uintptr_t))vtable[3]; // Non-const C2dEffect::GetLight
             if (GetType(effect) != 0) // CLightAttr
@@ -637,14 +635,14 @@ namespace FixtureLights
 
             // Unbound (-1) and root (0) lights use the fixture's pose for the proximity test.
             // Leave articulated lights to the game's bone handling.
-            auto bone = *(int32_t*)(attributes + 104);
+            auto bone = *(int32_t*)(attributes + 104); // CLightAttr bone tag
             if (bone != -1 && bone != 0)
                 continue;
 
-            auto offset = (const float*)(effect + 4);
+            auto offset = (const float*)(effect + 4); // C2dEffect position
             alignas(16) float local[4] = { offset[0], offset[1], offset[2] }, world[4];
             CEntity__TransformIntoWorldSpace(entity, world, local);
-            if (IsNear(world, std::max(LightRange, *(float*)(attributes + 56)) + margin))
+            if (IsNear(world, std::max(LightRange, *(float*)(attributes + 56)) + margin)) // CLightAttr falloff
                 return true;
         }
         return false;
@@ -688,7 +686,8 @@ namespace FixtureLights
                 auto matrix = *(uintptr_t*)(entity + 0x20);
                 auto position = (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
                 auto nearOrigin = IsNear(position, SearchRange);
-                if (!nearOrigin && (!CBaseModelInfo__Get2dEffect || !(*(uint32_t*)(entity + 0x28) & 0x10)
+                // Further away, only visible entities with exterior lights, the flags of EntityLights::GetLightFade
+                if (!nearOrigin && (!(*(uint32_t*)(entity + 0x28) & 0x10)
                     || (*(uint32_t*)(entity + 0x24) & 0x8800000) != 0x800000))
                     continue;
                 auto model = EntityLights::ModelInfo(entity);
@@ -1922,79 +1921,70 @@ public:
                 using namespace FixtureLights;
                 const bool legacy = EntityLights::legacy;
                 auto processLights = (uint8_t*)EntityLights::CEntity__ProcessLightsForEntity;
+                // The camera position CEntity::ProcessLightsForEntity measures the light distance from
+                pCameraPosition = *(float**)(processLights + (legacy ? 0x5B : 0x75));
+
+                auto effect = hook::pattern(legacy
+                    ? "53 8B CE E8 ? ? ? ? 8B F0 F3 0F 10 46 04 8B D3 83 E2 07"
+                    : "8B 4C 24 2C 57 E8 ? ? ? ? 8B 4C 24 24 8B F8 83 E1 07");
+                auto transform = hook::pattern("8D ? 24 40 ? 8D 84 24 84 00 00 00 50 8B ? E8 ? ? ? ?");
+                CBaseModelInfo__Get2dEffect = (decltype(CBaseModelInfo__Get2dEffect))injector::GetBranchDestination(effect.get_first(legacy ? 3 : 5)).as_int();
+                CEntity__TransformIntoWorldSpace = (decltype(CEntity__TransformIntoWorldSpace))injector::GetBranchDestination(transform.get_first(15)).as_int();
+
+                // CEntity::ProcessLightsForEntity reaches this comparison only when the pre-render mask
+                // missed. Resume at the phase exclusion test, without changing the entity's visibility.
                 auto distance = hook::pattern(legacy
                     ? "0F 2F 1D ? ? ? ? 0F 87 ? ? ? ? F6 C3 C0 74 0F 8B 47 0C F7 D0 23 C1 85 C2"
                     : "0F 2F 15 ? ? ? ? 0F 87 ? ? ? ? F6 C1 C0 74 0F 8B 46 0C F7 D0 23 C2 85 C7");
-                auto beforePush = hook::pattern("84 C0 74 0D F3 0F 10 05 ? ? ? ? F3 0F 11 04 24 E8 ? ? ? ? 83 3D");
-                if (processLights && beforePush.size() == 1 && distance.size() == 1
-                    && distance.get_first() == processLights + (legacy ? 0xB0 : 0x9A))
+                static auto afterDistance = uintptr_t(distance.get_first(13));
+                static auto LightDistanceHook = safetyhook::create_mid(distance.get_first(), [](SafetyHookContext& regs)
                 {
-                    pCameraPosition = *(float**)(processLights + (legacy ? 0x5B : 0x75));
+                    auto distanceSq = EntityLights::legacy ? regs.xmm3.f32[0] : regs.xmm2.f32[0];
+                    auto flags = EntityLights::legacy ? regs.ebx : regs.ecx;
+                    if (distanceSq <= LightRange * LightRange || (flags & 0x80000C0) || EntityLights::gatheringShadows)
+                        return;
+                    auto entity = EntityLights::legacy ? regs.edi : regs.esi;
+                    auto type = (*(uint32_t*)(entity + 0x28) >> 6) & 0xF;
+                    if (type != 1 && type != 4 && type != 5) // Buildings, objects and dummies
+                        return;
+                    auto model = EntityLights::ModelInfo(entity);
+                    if (model && HasNearbyLight(entity, model, EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model), 0.0f))
+                        regs.eip = afterDistance;
+                });
 
-                    auto effect = hook::pattern(legacy
-                        ? "53 8B CE E8 ? ? ? ? 8B F0 F3 0F 10 46 04 8B D3 83 E2 07"
-                        : "8B 4C 24 2C 57 E8 ? ? ? ? 8B 4C 24 24 8B F8 83 E1 07");
-                    auto transform = hook::pattern("8D ? 24 40 ? 8D 84 24 84 00 00 00 50 8B ? E8 ? ? ? ?");
-                    if (effect.size() == 1 && transform.size() == 1)
-                    {
-                        CBaseModelInfo__Get2dEffect = (decltype(CBaseModelInfo__Get2dEffect))injector::GetBranchDestination(effect.get_first(legacy ? 3 : 5)).as_int();
-                        CEntity__TransformIntoWorldSpace = (decltype(CEntity__TransformIntoWorldSpace))injector::GetBranchDestination(transform.get_first(15)).as_int();
+                static auto ProcessLightsHook = safetyhook::create_mid(processLights, [](SafetyHookContext& regs)
+                {
+                    if (!EntityLights::gatheringShadows)
+                        FixtureLights::NoteProcessed(regs.ecx);
+                });
 
-                        // CEntity::ProcessLightsForEntity reaches this comparison only when the pre-render mask
-                        // missed. Resume at the phase exclusion test, without changing the entity's visibility.
-                        static auto afterDistance = uintptr_t(distance.get_first(13));
-                        static auto LightDistanceHook = safetyhook::create_mid(distance.get_first(), [](SafetyHookContext& regs)
-                        {
-                            auto distanceSq = EntityLights::legacy ? regs.xmm3.f32[0] : regs.xmm2.f32[0];
-                            auto flags = EntityLights::legacy ? regs.ebx : regs.ecx;
-                            if (distanceSq <= LightRange * LightRange || (flags & 0x80000C0) || EntityLights::gatheringShadows)
-                                return;
-                            auto entity = EntityLights::legacy ? regs.edi : regs.esi;
-                            auto type = (*(uint32_t*)(entity + 0x28) >> 6) & 0xF;
-                            if (type != 1 && type != 4 && type != 5) // Buildings, objects and dummies
-                                return;
-                            auto model = EntityLights::ModelInfo(entity);
-                            if (model && HasNearbyLight(entity, model, EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model), 0.0f))
-                                regs.eip = afterDistance;
-                        });
-                    }
-
-                    static auto ProcessLightsHook = safetyhook::create_mid(processLights, [](SafetyHookContext& regs)
-                    {
-                        if (!EntityLights::gatheringShadows)
-                            FixtureLights::NoteProcessed(regs.ecx);
-                    });
-
-                    // CVisualEffects::UpdateAfterPreRender: submit skipped fixtures before Coronas::Push publishes
-                    // and clears the list, so their coronas do not carry into the next frame.
-                    static auto BeforeCoronaPushHook = safetyhook::create_mid(beforePush.get_first(17), [](SafetyHookContext&)
-                    {
-                        FixtureLights::ProcessSkipped();
-                    });
-                }
+                // CVisualEffects::UpdateAfterPreRender: submit skipped fixtures before Coronas::Push publishes
+                // and clears the list, so their coronas do not carry into the next frame.
+                auto beforePush = hook::pattern("84 C0 74 0D F3 0F 10 05 ? ? ? ? F3 0F 11 04 24 E8 ? ? ? ? 83 3D");
+                static auto BeforeCoronaPushHook = safetyhook::create_mid(beforePush.get_first(17), [](SafetyHookContext&)
+                {
+                    FixtureLights::ProcessSkipped();
+                });
             }
 
             // CVehicle::DoVehicleLights tests the vehicle body before it even builds the beams. A car
             // behind the camera can still light the road in front, including through a tunnel portal.
             {
+                using namespace OffscreenVehicleLights;
                 auto visibility = hook::pattern(EntityLights::legacy
                     ? "85 43 08 0F 84 ? ? ? ? A1 ? ? ? ? 3B 83 7C 0F 00 00 73 0C"
                     : "85 46 08 0F 84 ? ? ? ? A1 ? ? ? ? 3B 86 2C 0F 00 00 73 0B");
                 auto status = hook::pattern(EntityLights::legacy
                     ? "E8 ? ? ? ? 8A 8B 65 0F 00 00 8A D1 80 E2 01 3A C2"
                     : "E8 ? ? ? ? 8A 96 15 0F 00 00 8A F2 8A E0 80 E6 01 3A E6");
-                if (FixtureLights::pCameraPosition && visibility.size() == 1 && status.size() == 1)
+                CVehicle__GetVehicleLightsStatus = (decltype(CVehicle__GetVehicleLightsStatus))injector::GetBranchDestination(status.get_first()).as_int();
+                static auto afterVisibility = uintptr_t(visibility.get_first(9));
+                static auto VehicleLightVisibilityHook = safetyhook::create_mid(visibility.get_first(3), [](SafetyHookContext& regs)
                 {
-                    using namespace OffscreenVehicleLights;
-                    CVehicle__GetVehicleLightsStatus = (decltype(CVehicle__GetVehicleLightsStatus))injector::GetBranchDestination(status.get_first()).as_int();
-                    static auto afterVisibility = uintptr_t(visibility.get_first(9));
-                    static auto VehicleLightVisibilityHook = safetyhook::create_mid(visibility.get_first(3), [](SafetyHookContext& regs)
-                    {
-                        constexpr uint32_t FLAG_ZF = 1u << 6;
-                        if ((regs.eflags & FLAG_ZF) && !EntityLights::gatheringShadows && ShouldProcess(EntityLights::legacy ? regs.ebx : regs.esi))
-                            regs.eip = afterVisibility;
-                    });
-                }
+                    constexpr uint32_t FLAG_ZF = 1u << 6;
+                    if ((regs.eflags & FLAG_ZF) && !EntityLights::gatheringShadows && ShouldProcess(EntityLights::legacy ? regs.ebx : regs.esi))
+                        regs.eip = afterVisibility;
+                });
             }
         };
     }
