@@ -1549,7 +1549,7 @@ public:
                                     if (CText::hasViceCityStrings())
                                         curEp = episodicPaths.size() - 1;
 
-                                    if (curEp < int32_t(episodicPaths.size()) && contains_subfolder(relativePath, episodicPaths[curEp]))
+                                    if (curEp >= 0 && curEp < int32_t(episodicPaths.size()) && contains_subfolder(relativePath, episodicPaths[curEp]))
                                         CImgManager__addImgFile(imgPath.data(), 1, -1);
                                 }
                                 else

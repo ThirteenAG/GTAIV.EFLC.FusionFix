@@ -64,5 +64,8 @@ Seleziona un'impostazione di luminosità qui sotto per vederne la schermata di c
 [FF_HDRCAL_SDR]
 Le schermate di calibrazione delle impostazioni di luminosità appaiono qui quando l'uscita HDR è attiva.
 
+[LANG_J:CE]
+Giapponese
+
 [DUMMY_l11]
 Dummy label.
