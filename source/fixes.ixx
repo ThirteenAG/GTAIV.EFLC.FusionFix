@@ -196,9 +196,10 @@ namespace CHeli
             if (!vehicle || *(uintptr_t*)vehicle != vtable)
                 continue;
 
-            // Match the vehicle status and engine checks in CHeli::PreRender2. CHeli::ProcessSearchLight
-            // updates the aim point, strength and obstruction result. A blocked beam cannot draw in IV,
-            // so only active, unobstructed searchlights with positive strength compete.
+            // The vehicle status and engine checks of CHeli::PreRender2, then the searchlight that
+            // CHeli::ProcessSearchLight updates: aim point, strength (+0x0C), on (+0x14) and beam
+            // blocked (+0xD8). A blocked beam doesn't draw, so only lit, unobstructed searchlights compete.
+            // Legacy CVehicle has 0x50 extra bytes before these fields.
             auto target = vehicle + (legacy ? 0x1FA8 : 0x1F58);
             if ((*(uint32_t*)(vehicle + 0x28) & 0x7C00) == 0xC00 || !(*(uint8_t*)(vehicle + (legacy ? 0xF64 : 0xF14)) & 8) ||
                 !*(uint8_t*)(target + 0x14) || *(float*)(target + 0xC) <= 0.0f || *(uint8_t*)(target + 0xD8))
@@ -1609,38 +1610,31 @@ public:
             }
 
             // Fix police helicopter searchlights flickering when several helicopters follow the player.
-            // On PC and retail Xbox 360, CHeli::PreRender2 lets the first eligible helicopter claim
-            // the searchlight for the frame in single player. The pre-render order can change every
-            // frame, so two helicopters can alternate even when both beams are at full strength.
-            //
-            // Automatic keeps one beam and its projected light together, favoring the previous owner
-            // while it has a clear shot and remains close enough to the target.
-            // All independently bypasses the shared frame check, as in the Xbox 360 bankrelease build.
-            // Each extra helicopter then submits both lights and can take another night shadow slot.
-            if (bFixHelicopterSearchlights == 1 || bFixHelicopterSearchlights == 2)
+            // CHeli::PreRender2 lets the first eligible helicopter claim the searchlight for the frame, and the
+            // pre-render order can change every frame, so two helicopters can alternate.
+            // One at a time keeps the beam on the helicopter nearest its target, favoring the previous owner.
+            // All independently drops the shared frame check, as in the Xbox 360 bankrelease build; each extra
+            // helicopter then takes another light and night shadow slot.
+            if (bFixHelicopterSearchlights)
             {
                 auto gate = hook::pattern("A1 ? ? ? ? 3B 05 ? ? ? ? 0F 84 ? ? ? ? E8 ? ? ? ? F3 0F 10 87");
-                const bool legacy = gate.empty();
-                if (legacy)
+                CHeli::legacy = gate.empty();
+                if (CHeli::legacy) // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
                     gate = hook::pattern("8B 15 ? ? ? ? 3B 15 ? ? ? ? 0F 84 ? ? ? ? E8");
 
-                if (!gate.empty() && bFixHelicopterSearchlights == 2)
-                    injector::MakeNOP(gate.get_first(0), legacy ? 18 : 17, true);
-                else if (!gate.empty())
+                if (bFixHelicopterSearchlights == 2)
+                    injector::MakeNOP(gate.get_first(0), CHeli::legacy ? 18 : 17, true);
+                else
                 {
-                    auto preRenderEntities = hook::pattern(legacy
+                    auto preRenderEntities = hook::pattern(CHeli::legacy
                         ? "A1 ? ? ? ? 8B 0C B8 8B 11 8B 82 CC 00 00 00 FF D0 83 C7 01 3B FB"
                         : "A1 ? ? ? ? 8B 0C B0 8B 01 FF 90 CC 00 00 00 8B 45 F8 46 3B F7");
-                    auto preRender2 = hook::pattern(legacy
+                    auto preRender2 = hook::pattern(CHeli::legacy
                         ? "55 8B EC 83 E4 ? 81 EC ? ? ? ? 56 57 8B F1 E8 ? ? ? ? 8B 46"
                         : "55 8B EC 83 E4 ? 81 EC ? ? ? ? 57 8B F9");
-                    if (!preRenderEntities.empty() && !preRender2.empty())
-                    {
-                        CHeli::legacy = legacy;
-                        CHeli::lastSearchlightFrame = *gate.get_first<uint32_t*>(legacy ? 2 : 1);
-                        CHeli::preRenderList = *preRenderEntities.get_first<CHeli::PreRenderList*>(1);
-                        static auto PreRender2Hook = safetyhook::create_mid(preRender2.get_first(0), CHeli::OnPreRender2);
-                    }
+                    CHeli::lastSearchlightFrame = *gate.get_first<uint32_t*>(CHeli::legacy ? 2 : 1);
+                    CHeli::preRenderList = *preRenderEntities.get_first<CHeli::PreRenderList*>(1);
+                    static auto PreRender2Hook = safetyhook::create_mid(preRender2.get_first(0), CHeli::OnPreRender2);
                 }
             }
 

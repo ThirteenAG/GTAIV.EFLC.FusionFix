@@ -528,7 +528,7 @@
     },
     {
       "id": "MISC.FixHelicopterSearchlights", "type": "choice", "default": 1,
-      "choices": [ { "value": 0, "label": "Off (may flicker)" }, { "value": 1, "label": "Automatic (one at a time)" }, { "value": 2, "label": "All independently" } ],
+      "choices": [ { "value": 0, "label": "Off (may flicker)" }, { "value": 1, "label": "One at a time" }, { "value": 2, "label": "All independently" } ],
       "label": "@MISC.FixHelicopterSearchlights", "description": "@MISC.FixHelicopterSearchlights.description",
       "page": "advanced", "group": "@group.misc", "control": [ "cycler", "dropdown" ], "visibility": "editor", "apply": "restart"
     },

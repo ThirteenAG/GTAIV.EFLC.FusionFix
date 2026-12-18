@@ -185,7 +185,7 @@
   "MISC.ExtraInfo.description": "Extra information in the pause menu, like the number of loaded IMG files.",
   "MISC.FieldOfView.description": "Extra field of view, in steps.",
   "MISC.FixHelicopterSearchlights": "Fix Helicopter Searchlights",
-  "MISC.FixHelicopterSearchlights.description": "Automatic picks one unobstructed searchlight by distance to its target and favors the current helicopter to prevent flicker.",
+  "MISC.FixHelicopterSearchlights.description": "Searchlights of police helicopters.",
   "MISC.InstantStopTaxi.description": "Taxis stop at once when asked to.",
   "MISC.LightSyncRGB.description": "Lighting effects on Logitech LightSync devices.",
   "MISC.MaxPQValue": "Max PQ Value",
