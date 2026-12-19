@@ -603,9 +603,9 @@ namespace CameraAutoCenter
     }
 }
 
-// A skipped lamppost can still light the ground in view, especially with Night Shadows off.
-// Track exterior fixtures as they enter and leave the world. After pre-render, submit only the
-// lights the game skipped, even if the camera just cut to a different part of the map.
+// IV's 35 m allowance for offscreen lights only helps if a render phase finds the fixture.
+// With Night Shadows off, IV can miss a lamppost behind the camera even if its pool of light is in view.
+// Track exterior fixtures as they stream in and process skipped ones after pre-render, even on camera cuts.
 namespace FixtureLights
 {
     constexpr float LightRange = 35.0f; // CEntity::ProcessLightsForEntity's offscreen allowance
@@ -650,6 +650,7 @@ namespace FixtureLights
     };
 
     float* pCameraPosition = nullptr;
+    uintptr_t* pGameViewport = nullptr;
 
     uintptr_t (__thiscall* CBaseModelInfo__Get2dEffect)(uintptr_t, int32_t) = nullptr;
     void (__thiscall* CEntity__TransformIntoWorldSpace)(uintptr_t, float*, const float*) = nullptr;
@@ -665,19 +666,23 @@ namespace FixtureLights
         return DistanceSquared(position) <= range * range;
     }
 
-    // Keep IV's 35 m allowance at each fixed light. Beyond a large light's radius, allow
-    // up to twice that radius if its pool can still reach the view.
-    bool IsLightInRange(const float* position, float radius)
+    const float* Position(uintptr_t entity)
     {
-        auto distanceSq = DistanceSquared(position);
-        auto range = std::max(LightRange, radius);
-        if (distanceSq <= range * range)
-            return true;
-        if (!(radius > LightRange && distanceSq <= 4.0f * radius * radius))
-            return false;
+        auto matrix = *(uintptr_t*)(entity + 0x20);
+        return (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
+    }
 
-        // The pre-render viewport may already have been popped. Leave clipping to IV in that case.
-        auto viewport = rage::pCurrentViewport ? rage::GetCurrentViewport() : nullptr;
+    float GetBoundCentreAndRadius(uintptr_t entity, float* centre)
+    {
+        // CEntity::GetBoundCentreAndRadius writes the world centre and returns the radius.
+        // CDynamicEntity uses the fragment bounds when available.
+        auto getBounds = (float (__thiscall*)(uintptr_t, float*))(*(uintptr_t**)entity)[23];
+        return getBounds(entity, centre);
+    }
+
+    bool IsSphereVisible(const rage::grcViewport* viewport, const float* position, float radius)
+    {
+        // Leave clipping to IV if the viewport was popped or belongs to another camera.
         if (!viewport || !IsNear(viewport->mCameraMatrix[3], 0.5f))
             return true;
 
@@ -689,11 +694,27 @@ namespace FixtureLights
         return true;
     }
 
-    // A fixture's origin can be far from its bulbs. Build a conservative rectangle on registration
-    // and test the individual lights when the camera is inside it.
+    // A building's origin can be far from its bulbs. Measure the 35 m allowance from each fixed bulb.
+    // Keep larger lights while the camera is inside their radius. Beyond it, test the sphere up to twice the radius.
+    bool IsLightInRange(const float* position, float radius)
+    {
+        auto distanceSq = DistanceSquared(position);
+        auto range = std::max(LightRange, radius);
+        if (distanceSq <= range * range)
+            return true;
+        if (!(radius > LightRange && distanceSq <= 4.0f * radius * radius))
+            return false;
+
+        auto viewport = rage::pCurrentViewport ? rage::GetCurrentViewport() : nullptr;
+        return IsSphereVisible(viewport, position, radius);
+    }
+
+    // Registration builds search bounds for buildings and dummies. At pre-render, one light admits
+    // the whole fixture. IV still checks each light against the view and applies time, room and distance fades.
     bool CheckLights(uintptr_t entity, uintptr_t model, uint32_t count, Fixture* bounds = nullptr)
     {
-        bool hasLight = false;
+        bool hasLight = false, hasFixedEffect = false;
+        float boneReach = 0.0f;
         for (uint32_t i = 0; i < count; i++)
         {
             auto effect = CBaseModelInfo__Get2dEffect(model, i);
@@ -703,7 +724,7 @@ namespace FixtureLights
             auto GetType = (uint8_t (__thiscall*)(uintptr_t))vtable[1];
             auto type = GetType(effect);
             if (type == 18) // Light shafts use the native allowance at the fixture origin.
-                hasLight = true;
+                hasLight = hasFixedEffect = true;
             if (type != 0) // CLightAttr
                 continue;
             auto GetLight = (uint8_t* (__thiscall*)(uintptr_t))vtable[3]; // Non-const C2dEffect::GetLight
@@ -712,28 +733,51 @@ namespace FixtureLights
                 continue;
 
             hasLight = true;
-            // Unbound (-1) and root (0) lights use the fixture's pose for the proximity test.
-            // Leave articulated lights to the game's bone handling.
+            auto offset = (const float*)(effect + 4); // C2dEffect position
+            auto radius = *(float*)(attributes + 56); // CLightAttr falloff
             auto bone = *(int32_t*)(attributes + 104); // CLightAttr bone tag
             if (bone != -1 && bone != 0)
+            {
+                // The sum of absolute offsets bounds the bulb's distance from the bone under any rotation.
+                // Leave the current pose and broken parts to IV.
+                boneReach = std::max(boneReach, radius + std::abs(offset[0]) + std::abs(offset[1]) + std::abs(offset[2]));
                 continue;
+            }
 
-            auto offset = (const float*)(effect + 4); // C2dEffect position
+            // Unbound (-1) and root (0) lights use the fixture transform.
+            hasFixedEffect = true;
             alignas(16) float local[4] = { offset[0], offset[1], offset[2] }, world[4];
             CEntity__TransformIntoWorldSpace(entity, world, local);
-            auto radius = *(float*)(attributes + 56); // CLightAttr falloff
             if (bounds)
                 bounds->Include(world, radius > LightRange ? 2.0f * radius : LightRange);
             else if (IsLightInRange(world, radius))
                 return true;
         }
-        return bounds && hasLight;
-    }
 
-    const float* Position(uintptr_t entity)
-    {
-        auto matrix = *(uintptr_t*)(entity + 0x20);
-        return (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
+        // Extending the range of a mixed fixture would also bring back its fixed lights or shafts.
+        if (hasFixedEffect || boneReach <= 0.0f)
+            return bounds && hasLight;
+
+        auto drawDistance = *(float*)(entity + 0x50); // Placement override or model draw distance
+        if (!pGameViewport || !std::isfinite(drawDistance) || drawDistance <= LightRange)
+            return bounds != nullptr;
+        if (bounds)
+        {
+            bounds->Include(Position(entity), drawDistance);
+            return true;
+        }
+
+        // Beyond 35 m require a drawable and nonzero alpha. Exclude interiors and phase-restricted fixtures.
+        if (!*(uintptr_t*)(entity + 0x34) || !*(uint8_t*)(entity + 0x63) ||
+            (*(uint32_t*)(entity + 0x24) & 0x80000C0) || !IsNear(Position(entity), drawDistance))
+            return false;
+
+        alignas(16) float centre[4];
+        auto radius = GetBoundCentreAndRadius(entity, centre);
+        if (!(radius > 0.0f) || !std::isfinite(radius) || !*pGameViewport)
+            return true;
+        // CViewport embeds the scene grcViewport at +0x10.
+        return IsSphereVisible((rage::grcViewport*)(*pGameViewport + 0x10), centre, radius + boneReach);
     }
 
     uintptr_t ModelResource(uintptr_t model)
@@ -763,8 +807,8 @@ namespace FixtureLights
         return *(uint32_t*)(model + 0x5C) && !HasLightParent(entity) && !EntityLights::CPortal__GetNoExteriorLights();
     }
 
-    // The slot table indexes a dense list of fixtures. Check the pool generation before reading a
-    // fixture again, as a dummy can be replaced by an object and its slot reused during streaming.
+    // A lamppost can switch between a dummy and an object as it streams. Index the fixture list
+    // by pool slot and check the handle's generation before reading the entity.
     struct FixturePool
     {
         CPool<void*>* pool = nullptr;
@@ -908,6 +952,7 @@ namespace FixtureLights
                 }
                 ++i;
 
+                // Interior lights go through their rooms. The camera's room must allow exterior lights.
                 float fade;
                 if (fixture.modelOnly)
                 {
@@ -1031,7 +1076,7 @@ namespace FixtureLights
         else
             changes.clear();
 
-        // Include fixtures that IV already processed on the frame they joined the world.
+        // Mark visits after registration so a fixture added this frame cannot be submitted twice.
         for (auto [list, handle] : processed)
         {
             if (auto fixture = list->Find(handle))
@@ -1051,6 +1096,16 @@ namespace FixtureLights
         auto beforePush = hook::pattern("84 C0 74 0D F3 0F 10 05 ? ? ? ? F3 0F 11 04 24 E8 ? ? ? ? 83 3D");
         if (add.size() != 1 || remove.size() != 1 || create.size() != 1 || beforePush.size() != 1)
             return;
+
+        // Coronas::Push reads the same scene viewport as CLights::AddSceneLight, even after
+        // pre-render has popped the current viewport.
+        auto push = (uint8_t*)injector::GetBranchDestination(beforePush.get_first(17)).as_int();
+        if (push)
+        {
+            auto load = push + (EntityLights::legacy ? 0x11 : 0x0F);
+            if (load[0] == 0x8B && load[1] == (EntityLights::legacy ? 0x3D : 0x1D))
+                pGameViewport = *(uintptr_t**)(load + 2);
+        }
 
         // CWorld::Add (exterior path), CWorld::Remove and CEntity::CreateDrawable all
         // hold the entity in ESI. The drawable can arrive after the entity joins the world.
@@ -1075,7 +1130,7 @@ namespace FixtureLights
                 NoteProcessed(regs.ecx, *(float*)(regs.esp + 4));
         });
 
-        // CVisualEffects::UpdateAfterPreRender: submit skipped fixtures before Coronas::Push
+        // Submit skipped fixtures in CVisualEffects::UpdateAfterPreRender before Coronas::Push
         // publishes and clears the list, so their coronas do not carry into the next frame.
         static auto BeforeCoronaPushHook = safetyhook::create_mid(beforePush.get_first(17), [](SafetyHookContext&)
         {
@@ -1114,15 +1169,14 @@ namespace OffscreenVehicleLights
         auto position = (const float*)(matrix + 0x30);
         if (!FixtureLights::IsNear(position, 50.0f))
         {
-            // CDynamicEntity::GetBoundCentreAndRadius returns the radius and writes the world centre.
-            auto GetBoundCentreAndRadius = (float (__thiscall*)(uintptr_t, float*))(*(uintptr_t**)vehicle)[23];
             alignas(16) float centre[4];
-            auto radius = GetBoundCentreAndRadius(vehicle, centre);
+            auto radius = FixtureLights::GetBoundCentreAndRadius(vehicle, centre);
             if (radius <= 0.0f || !std::isfinite(radius) || !FixtureLights::IsNear(centre, 50.0f + radius))
                 return false;
         }
 
-        // Only active lights qualify outside the 20 m traffic update radius.
+        // Keep traffic's light state current within 20 m. Farther away, only update active sources.
+        // CVehicle::DoVehicleLights still handles damage, distance fades and individual light culling.
         if ((void*)vehicle == FindPlayerVehicle(0))
             return false;
         if (FixtureLights::IsNear(position, 20.0f))
