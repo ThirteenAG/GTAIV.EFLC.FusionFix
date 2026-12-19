@@ -91,11 +91,12 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Tree Alpha**, offers "PC", "PC" with some improvements ("PC+") and "Console" alpha test reference for trees
 - **Bloom**, a global toggle for bloom
 - **Screen Filter**, an option to change color filters in the main game and episodes
+- **HDR**, HDR output with Vulkan or DirectX 12 and Windows HDR on, with peak brightness and game/UI brightness settings and calibration patterns
 
 #### Graphics
 
 - **FPS Limiter**, set a custom FPS limit, selects from a list of predefined values, or turn it off
-- **Anti-aliasing**, a toggle for FXAA or SMAA
+- **Anti-aliasing**, FXAA, SMAA, TAA, DLAA or FSR; DLAA (NVIDIA only) and FSR work on Vulkan and DirectX 12 and need their files from FusionFixHub's Graphics enhancements page, TAA needs `d3dx9_43.dll`. The menu offers only what can be used
 - **Volumetric Fog**, a more advanced fog shader that hides the edges of the world
 - **Sun Shafts**, a godrays implementation faithful to the original art style
 - **Extended Sunlight Reach**, allows sunlight to reach surfaces that it couldn't before, and increases cloud shading
@@ -112,13 +113,13 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Skip Intro**, added an option to skip intro
 - **Skip Menu**, added an option to skip main menu after startup
 - **Shader Precompilation**, prepares shaders before the menu to reduce stutter when effects first appear. The first launch can take longer.
-- **Letterbox**, draws cutscene borders on top and bottom of the screen
-- **Pillarbox**, draws cutscene borders on screen sides in ultrawide
+- **Cutscene Borders**, draws black bars in cutscenes: on top and bottom of the screen (Letterbox), on the screen sides on wide screens (Pillarbox), both, or off
+- **HUD Aspect Ratio**, keeps the HUD inside an aspect ratio such as 16:9 or 21:9 on wider screens; Auto places it at the screen edges
 - **Transparent Map Menu**, makes the map screen background transparent
 - **FPS Counter**, shows an episode colored FPS counter on the top left of the screen
-- **Windowed**, toggle windowed mode
-- **Windowed Borderless**, toggle borderless mode
-- **Pause Game On Focus Loss**, pauses the game when it's minimized
+- **Window Mode**, fullscreen, windowed or borderless; Alt+Enter switches between fullscreen and the last window mode
+- **Pause Game On Focus Loss**, pauses the game while its window isn't active
+- **Traffic and Pedestrian Variety**, more different car and pedestrian models on the streets at once (Original, High or Very High); uses more memory and turns itself down while memory runs short
 - **Distant Lights**, offers "PC" and "Console" distant streetlights and traffic, the console ones with denser streetlights and moving traffic lights
 - **LightSyncRGB**, custom ambient lighting for IV, TLAD and TBOGT, health indication on G-Keys, police lights, ammo counter, only Logitech hardware is supported, requires Logitech G HUB app, [**watch full clip on YouTube**](https://www.youtube.com/watch?v=oLxn3q-NnZ0&hd=1)
 
@@ -157,8 +158,9 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Vehicle Camera Centering Delay**, controls the time until vehicle camera auto centering kicks in after moving it
 - **On Foot Camera Centering Delay**, controls the time until on foot camera auto centering kicks in after moving it
 - **Vehicle Camera Turn Speed**, controls the camera turn speed when driving a vehicle and turning
-- **Gamepad Icons**, allows to select various controller icon styles (Xbox 360, Xbox One, PS3, PS4, PS5, Nintendo Switch, Steam Deck)
+- **Gamepad Icons**, allows to select various controller icon styles (Xbox 360, Xbox One, PS3, PS4, PS5, Nintendo Switch, Steam Deck, Steam Controller)
 - **Raw Input**, raw input for menu and adjustments for in-game camera mouse look
+- **Confine Cursor**, keeps the mouse cursor inside the game window while the game is active, so it can't move to another monitor
 
 ## Core/Gameplay Changelog
 
@@ -218,7 +220,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Vehicles and the people in them keep their night shadows while the player's headlights cast theirs; lampposts no longer shadow their own light
 - The player's headlights cast shadows: the game never passed their shadow to the lighting, so nothing ever showed it. Their shadows are aimed along the beam, much sharper, and fade out 35 metres ahead
 - Interiors seen through doorways and windows now block the sun, so their shadows no longer go missing
-- Streetlights and other lamps just behind the camera keep lighting the ground in view, instead of switching off when the camera turns slightly
+- Streetlights, other lamps and the headlights of nearby vehicles just outside the view keep lighting the ground in view, instead of switching off when the camera turns slightly
 - Added several cheat code to enable seasonal events, restore some unused player assets for Niko and Johnny, speed up game physics, and spawn some vehicles in TLAD and TBoGT, they can be found hidden in relevant locations, or finding them [here](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/blob/master/source/cheats.ixx)
 
 ### Scripts
