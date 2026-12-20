@@ -603,6 +603,152 @@ namespace CameraAutoCenter
     }
 }
 
+// Restore Xenon's neighboring-sector scan in CRenderer::ScanWorld. Offscreen entities
+// can need CEntity::PreRender for lights, animation and effects even when the normal
+// CRenderer::ScanSectorList and CRenderer::ScanBigBuildingList callbacks miss them.
+// CRenderer::PreRenderEntities handles the queue before FixtureLights checks skipped fixtures.
+namespace ConsolePreRender
+{
+    struct PtrNode
+    {
+        uintptr_t entity;
+        PtrNode* next;
+    };
+    using PtrList = PtrNode*;
+
+    PtrList* (__cdecl* CWorld__GetSector)(int, int) = nullptr;
+    void (__cdecl* CRenderer__AddEntityToPreRenderList)(uintptr_t) = nullptr;
+    PtrList* ms_aRepeatSectors = nullptr;
+    PtrList* ms_aLodPtrLists = nullptr;
+
+    // Supplemental entries start with no visibility in any phase. The native queue checks
+    // the pre-render and already-queued bits. Normal sector scans still determine visibility.
+    void QueueEntity(uintptr_t entity)
+    {
+        *(uint32_t*)(entity + 8) = 0;
+        *(uint32_t*)(entity + 12) = 0;
+        CRenderer__AddEntityToPreRenderList(entity);
+    }
+
+    // Xenon's CRenderer::ConstructPtrList filters the seven lists by render phase.
+    // Buildings and dummies use the 120x120 grid. Repeat sectors wrap every 16 cells.
+    void ConstructPtrList(int x, int y, PtrList** lists, uintptr_t phase)
+    {
+        auto flags = *(uint32_t*)(phase + 0x8E8);
+        auto repeat = ms_aRepeatSectors + 5 * ((y & 15) * 16 + (x & 15));
+        auto sector = unsigned(x) < 120 && unsigned(y) < 120 ? CWorld__GetSector(x, y) : nullptr;
+        lists[0] = (flags & 0x80) && sector ? sector : nullptr;
+        lists[1] = flags & 4 ? repeat + 2 : nullptr;
+        lists[2] = (flags & 4) && sector ? sector + 1 : nullptr;
+        lists[3] = flags & 2 ? repeat : nullptr;
+        lists[4] = flags & 1 ? repeat + 1 : nullptr;
+        lists[5] = flags & 0x800000 ? repeat + 3 : nullptr;
+        lists[6] = flags & 0x800000 ? repeat + 4 : nullptr;
+    }
+
+    // CRenderer::AddToPreRenderList uses a 30 m range for ordinary non-ped entities.
+    // The phase distance origin differs from the camera position used to choose sectors.
+    void AddToPreRenderList(int x, int y, uintptr_t phase)
+    {
+        PtrList* lists[7];
+        ConstructPtrList(x, y, lists, phase);
+        auto camera = (const float*)(phase + 0x910); // PC equivalent of Xenon's phase +0x900
+        for (auto list : lists)
+        {
+            for (auto node = list ? *list : nullptr; node; node = node->next)
+            {
+                auto entity = node->entity;
+                auto flags = *(uint32_t*)(entity + 0x24);
+                if (!(flags & 0x20)) // CEntity rendering enabled
+                    continue;
+                auto state = *(uint32_t*)(entity + 0x28);
+                auto type = (state >> 6) & 15;
+                if (!(flags & 0x800000) && type != 2) // Lights and vehicles bypass PRE_RENDER_DIST.
+                {
+                    if (!(state & 0x10) || type == 3)
+                        continue;
+                    auto matrix = *(uintptr_t*)(entity + 0x20);
+                    auto position = (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
+                    auto dx = position[0] - camera[0], dy = position[1] - camera[1], dz = position[2] - camera[2];
+                    if (!(dx * dx + dz * dz + dy * dy < 900.0f))
+                        continue;
+                }
+                QueueEntity(entity);
+            }
+        }
+    }
+
+    // CRenderer::AddToLodPreRenderList skips entries with children and has no 30 m test.
+    void AddToLodPreRenderList(int x, int y)
+    {
+        if (unsigned(x) >= 30 || unsigned(y) >= 30)
+            return;
+        for (auto node = ms_aLodPtrLists[y * 30 + x]; node; node = node->next)
+        {
+            auto entity = node->entity;
+            auto state = *(uint32_t*)(entity + 0x28);
+            if (*(uint8_t*)(entity + 0x61) || (!(state & 0x10) && ((state >> 6) & 15) != 2))
+                continue;
+            QueueEntity(entity);
+        }
+    }
+
+    void ScanNearbySectors(uintptr_t phase)
+    {
+        // Only phases included in CRenderer::ms_canPreRender request the extra scan.
+        if (!(*(uint32_t*)(phase + 0x8E8) & 0x2000000))
+            return;
+        auto camera = (const float*)(phase + 0x120); // ScanWorld's viewport camera-to-world translation
+        // CWorldScan::ScanWorld already covers the camera cell. Complete the nearest
+        // 2x2 block of 50 m sectors in Xenon's order.
+        auto fx = camera[0] * 0.02f + 60.0f, fy = camera[1] * 0.02f + 60.0f;
+        auto x = int(std::floor(fx)), y = int(std::floor(fy));
+        auto nx = x + (x < int(fx + 0.5f) ? 1 : -1);
+        auto ny = y + (y < int(fy + 0.5f) ? 1 : -1);
+        AddToPreRenderList(nx, ny, phase);
+        AddToPreRenderList(x, ny, phase);
+        AddToPreRenderList(nx, y, phase);
+
+        // LOD sectors are 200 m across.
+        fx = camera[0] * 0.005f + 15.0f;
+        fy = camera[1] * 0.005f + 15.0f;
+        x = int(fx);
+        y = int(fy);
+        // Xenon compares the fractional offsets with 4 and -3, selecting the negative
+        // neighbor on each axis inside the grid. This is distinct from the HD half-cell test.
+        auto dx = fx - x < 4.0f ? -1 : (fx - x > -3.0f ? 1 : 0);
+        auto dy = fy - y < 4.0f ? -1 : (fy - y > -3.0f ? 1 : 0);
+        if (dx)
+            AddToLodPreRenderList(x + dx, y);
+        if (dy)
+            AddToLodPreRenderList(x, y + dy);
+        if (dx && dy)
+            AddToLodPreRenderList(x + dx, y + dy);
+    }
+
+    void Init()
+    {
+        // The repeat and LOD bases come from CRenderer::ConstructPtrList and
+        // CRenderer::ScanBigBuildingList respectively.
+        auto scan = hook::pattern("F7 80 E8 08 00 00 00 01 00 00 0F 84 ? ? ? ? 80 BE F0 02 00 00 00");
+        auto queue = hook::pattern("56 8B 74 24 08 8B 46 28 A8 10 74 16 A8 20 75 12 6A 10 B9 ? ? ? ? E8 ? ? ? ? 89 30 83 4E 28 20 5E C3");
+        auto sector = hook::pattern("8B 44 24 04 56 33 F6 85 C0 0F 4F F0 8B 44 24 0C 33 C9 85 C0 0F 4F C8 BA 77 00 00 00");
+        auto repeat = hook::pattern("8D 04 89 57 8B EE 8D 3C 85 ? ? ? ? 85 DB 78 5F 85 D2 78 5B");
+        auto lod = hook::pattern("8D 04 48 8B 3C 85 ? ? ? ? 85 FF 0F 84 ? ? ? ? 8B 37");
+        if (scan.size() != 1 || queue.size() != 1 || sector.size() != 1 || repeat.size() != 1 || lod.size() != 1)
+            return;
+        CWorld__GetSector = (decltype(CWorld__GetSector))sector.get_first();
+        CRenderer__AddEntityToPreRenderList = (decltype(CRenderer__AddEntityToPreRenderList))queue.get_first();
+        ms_aRepeatSectors = *repeat.get_first<PtrList*>(9);
+        ms_aLodPtrLists = *lod.get_first<PtrList*>(6);
+        // CRenderer::ScanWorld holds the current phase in EAX between the HD and LOD scans.
+        static auto ScanWorldHook = safetyhook::create_mid(scan.get_first(), [](SafetyHookContext& regs)
+        {
+            ScanNearbySectors(regs.eax);
+        });
+    }
+}
+
 // IV's 35 m allowance for offscreen lights only helps if a render phase finds the fixture.
 // With Night Shadows off, IV can miss a lamppost behind the camera even if its pool of light is in view.
 // Track exterior fixtures as they stream in and process skipped ones after pre-render, even on camera cuts.
@@ -2438,6 +2584,10 @@ public:
                     injector::MakeNOP(pattern.get_first(7), 2, true);
                 }
             }
+
+            // The ScanWorld hook and sector bindings are specific to Complete Edition.
+            if (!EntityLights::legacy)
+                ConsolePreRender::Init();
 
             // Keep the lights of fixtures just out of view
             {
