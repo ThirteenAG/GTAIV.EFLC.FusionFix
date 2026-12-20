@@ -801,12 +801,12 @@ namespace FixtureLights
         return lod && (*(uint32_t*)(lod + 0x24) & 0x800000) ? lod : 0;
     }
 
-    // Before the crossfade starts, IV can see both models but select only the opaque LOD.
-    // Respect that choice without blocking offscreen bulbs or an excluded parent's children.
-    bool IsLightLodActive(uintptr_t entity)
+    // A detailed model can still have full alpha before its native fade starts.
+    // Respect the selected opaque LOD even when it contains no lights.
+    bool IsLodActive(uintptr_t entity)
     {
-        auto lod = LightParent(entity);
-        if (!lod || !CRenderer::ms_canPreRender || *(uint8_t*)(lod + 0x63) != 255 || !(*(uint32_t*)(lod + 0x28) & 0x10))
+        auto lod = *(uintptr_t*)(entity + 0x4C);
+        if (!lod || !CRenderer::ms_canPreRender || *(uint8_t*)(lod + 0x63) != 255 || !(*(uint32_t*)(lod + 0x24) & 0x20))
             return false;
 
         auto mask = *CRenderer::ms_canPreRender & *(uint32_t*)(entity + 8) & *(uint32_t*)(lod + 8);
@@ -818,7 +818,8 @@ namespace FixtureLights
     bool CanShowEmbeddedLights(uintptr_t entity, uintptr_t model)
     {
         // CEntity::PreRender clamps the light fade to zero when model +0x5C is zero.
-        return *(uint32_t*)(model + 0x5C) && !LightParent(entity) && !EntityLights::CPortal__GetNoExteriorLights();
+        return *(uint32_t*)(model + 0x5C) && !LightParent(entity) && !IsLodActive(entity) &&
+            !EntityLights::CPortal__GetNoExteriorLights();
     }
 
     // A lamppost can switch between a dummy and an object as it streams. Index the fixture list
@@ -977,7 +978,7 @@ namespace FixtureLights
                         continue;
                     fade = alpha ? float(alpha) / 255.0f : 1.0f;
                 }
-                else if (!EntityLights::GetLightFade((uint8_t*)entity, false, fade) || IsLightLodActive(entity))
+                else if (!EntityLights::GetLightFade((uint8_t*)entity, false, fade) || IsLodActive(entity))
                     continue;
 
                 if (!IsNear(Position(entity), LightRange) && !CheckLights(entity, fixture.model,
