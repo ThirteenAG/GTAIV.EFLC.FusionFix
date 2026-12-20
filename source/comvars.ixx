@@ -730,6 +730,7 @@ export namespace EntityLights
 {
     bool legacy = false;
     thread_local bool gatheringShadows = false;
+    thread_local uintptr_t fullStrengthSource = 0;
     uintptr_t* pModelInfos = nullptr;
     CPool<void*>** pBuildingPool = nullptr;
     CPool<void*>** pAnimatedBuildingPool = nullptr;

@@ -9,7 +9,6 @@ import comvars;
 import natives;
 import settings;
 import shaders;
-import nightshadows;
 
 namespace CTaskComplexGangDriveby
 {
@@ -1076,6 +1075,93 @@ namespace FixtureLights
             ContinueLight(*fixture, entity, fade);
     }
 
+    // A shared LOD can stay visible for another child. Suppress a duplicate only when
+    // the corresponding detail light has reached the scene list at full strength.
+    struct LinkedLight
+    {
+        uintptr_t owner; // Only shared LODs without shafts can lose their light.
+        uintptr_t lod;
+        uintptr_t slod;
+        rage::CLightSource* record;
+    };
+
+    thread_local uintptr_t currentEntity = 0;
+    thread_local std::vector<LinkedLight> linkedLights;
+    thread_local uint32_t linkedFrame = 0;
+
+    void CollectLinkedLight(rage::CLightSource* record)
+    {
+        if (!record)
+            return;
+
+        if (linkedFrame != *CTimer::m_frameCount)
+        {
+            linkedLights.clear();
+            linkedFrame = *CTimer::m_frameCount;
+        }
+
+        // CLights::AddSceneLightOrdered can replace an earlier entry when the list fills.
+        for (auto& light : linkedLights)
+        {
+            if (light.record == record)
+            {
+                light = linkedLights.back();
+                linkedLights.pop_back();
+                break;
+            }
+        }
+
+        // CEntity::ProcessLightsForEntity uses the entity address plus the effect index as the source.
+        auto owner = currentEntity;
+        if (!owner || EntityLights::fullStrengthSource - owner >= 256 ||
+            record->mShadowTrackingID || record->mInteriorIndex != -1 ||
+            record->mIntensity <= 0.0f || *(uint8_t*)(owner + 0x63) != 255)
+            return;
+
+        // A detailed model and its SLOD can both submit lights while the intermediate LOD is absent.
+        auto lod = *(uintptr_t*)(owner + 0x4C);
+        auto slod = lod ? *(uintptr_t*)(lod + 0x4C) : 0;
+        if (*(uint8_t*)(owner + 0x61) <= 1 || record->mVolumeIntensity > 0.0f)
+            owner = 0;
+        if (!owner && !lod)
+            return;
+        linkedLights.push_back({ owner, lod, slod, record });
+    }
+
+    void ResolveLinkedLights()
+    {
+        currentEntity = 0;
+        if (linkedFrame == *CTimer::m_frameCount)
+        {
+            for (const auto& parent : linkedLights)
+            {
+                if (!parent.owner)
+                    continue;
+                auto& a = *parent.record;
+
+                for (const auto& child : linkedLights)
+                {
+                    if (child.record == parent.record || (child.lod != parent.owner && child.slod != parent.owner))
+                        continue;
+                    auto& b = *child.record;
+                    if (a.mType != b.mType || a.mRoomIndex != b.mRoomIndex || a.mRadius != b.mRadius)
+                        continue;
+
+                    // Bulbs on the two models can be offset by up to a metre.
+                    auto x = a.mPosition.x - b.mPosition.x;
+                    auto y = a.mPosition.y - b.mPosition.y;
+                    auto z = a.mPosition.z - b.mPosition.z;
+                    if (x * x + y * y + z * z <= 1.0f)
+                    {
+                        a.mIntensity = 0.0f;
+                        break;
+                    }
+                }
+            }
+        }
+        linkedLights.clear();
+    }
+
     void ProcessSkipped()
     {
         if (processed.empty())
@@ -1144,7 +1230,7 @@ namespace FixtureLights
         {
             if (!EntityLights::gatheringShadows)
             {
-                LinkedLights::entity = regs.ecx;
+                currentEntity = regs.ecx;
                 NoteProcessed(regs.ecx, *(float*)(regs.esp + 4));
             }
         });
@@ -1154,7 +1240,7 @@ namespace FixtureLights
         static auto BeforeCoronaPushHook = safetyhook::create_mid(beforePush.get_first(17), [](SafetyHookContext&)
         {
             ProcessSkipped();
-            LinkedLights::Resolve();
+            ResolveLinkedLights();
         });
 
         // A partial installation can leave the queue growing without a consumer.
@@ -1165,7 +1251,10 @@ namespace FixtureLights
             CreateDrawableHook = {};
             ProcessLightsHook = {};
             BeforeCoronaPushHook = {};
+            return;
         }
+
+        CRenderPhaseDeferredLighting_LightsToScreen::OnAfterCopyLight() += CollectLinkedLight;
     }
 }
 

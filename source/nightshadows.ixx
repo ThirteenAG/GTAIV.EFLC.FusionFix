@@ -19,100 +19,6 @@ import cutscenecam;
 // streetlights like any other light. A vehicle keeps its own shadow while its headlights cast theirs, and what is right around a light's
 // bulb (its fixture) casts no shadow from it, so a lamppost shadows the street with its pole but not with its lamp head.
 
-// A shared LOD can still be on screen for another child. Only retire its duplicate
-// light once the detailed light has reached the scene list at full strength.
-export namespace LinkedLights
-{
-    thread_local uintptr_t entity = 0;
-    void Resolve();
-}
-
-namespace LinkedLights
-{
-    struct Light
-    {
-        uintptr_t owner; // Only shared LODs without shafts can lose their light.
-        uintptr_t lod;
-        uintptr_t slod;
-        rage::CLightSource* record;
-    };
-
-    thread_local uintptr_t effectOwner = 0;
-    thread_local std::vector<Light> lights;
-    thread_local uint32_t frame = 0;
-
-    void Collect(rage::CLightSource* record)
-    {
-        if (!record)
-            return;
-
-        if (frame != *CTimer::m_frameCount)
-        {
-            lights.clear();
-            frame = *CTimer::m_frameCount;
-        }
-
-        // CLights::AddSceneLightOrdered can replace an earlier entry when the list fills.
-        for (auto& light : lights)
-        {
-            if (light.record == record)
-            {
-                light = lights.back();
-                lights.pop_back();
-                break;
-            }
-        }
-
-        auto owner = effectOwner;
-        if (!owner || record->mShadowTrackingID || record->mInteriorIndex != -1 ||
-            record->mIntensity <= 0.0f || *(uint8_t*)(owner + 0x63) != 255)
-            return;
-
-        // A detailed model and its SLOD can both submit lights while the intermediate LOD is absent.
-        auto lod = *(uintptr_t*)(owner + 0x4C);
-        auto slod = lod ? *(uintptr_t*)(lod + 0x4C) : 0;
-        if (*(uint8_t*)(owner + 0x61) <= 1 || record->mVolumeIntensity > 0.0f)
-            owner = 0;
-        if (!owner && !lod)
-            return;
-        lights.push_back({ owner, lod, slod, record });
-    }
-
-    void Resolve()
-    {
-        entity = 0;
-        if (frame == *CTimer::m_frameCount)
-        {
-            for (const auto& parent : lights)
-            {
-                if (!parent.owner)
-                    continue;
-                auto& a = *parent.record;
-
-                for (const auto& child : lights)
-                {
-                    if (child.record == parent.record || (child.lod != parent.owner && child.slod != parent.owner))
-                        continue;
-                    auto& b = *child.record;
-                    if (a.mType != b.mType || a.mRoomIndex != b.mRoomIndex || a.mRadius != b.mRadius)
-                        continue;
-
-                    // Bulbs on the two models can be offset by up to a metre.
-                    auto x = a.mPosition.x - b.mPosition.x;
-                    auto y = a.mPosition.y - b.mPosition.y;
-                    auto z = a.mPosition.z - b.mPosition.z;
-                    if (x * x + y * y + z * z <= 1.0f)
-                    {
-                        a.mIntensity = 0.0f;
-                        break;
-                    }
-                }
-            }
-        }
-        lights.clear();
-    }
-}
-
 // Current-view light recovery before native shadow selection.
 namespace ShadowCuts
 {
@@ -314,13 +220,11 @@ namespace ShadowCuts
                 }
             }
         }
-        // CEntity::ProcessLightsForEntity uses the entity address plus the effect index as the source.
-        auto previousOwner = LinkedLights::effectOwner;
-        auto owner = LinkedLights::entity;
-        LinkedLights::effectOwner = owner && source - owner < 256 && fade == 1.0f && !EntityLights::gatheringShadows ? owner : 0;
+        auto previousSource = EntityLights::fullStrengthSource;
+        EntityLights::fullStrengthSource = fade == 1.0f && !EntityLights::gatheringShadows ? source : 0;
         ProcessOne2dEffectLightOriginal(effect, matrix, fade, volumeFade, coronaFade, seed, source,
             interior, room, texture, force, statics, dynamics);
-        LinkedLights::effectOwner = previousOwner;
+        EntityLights::fullStrengthSource = previousSource;
         randomSample = previousSample;
     }
 
@@ -660,7 +564,6 @@ namespace ShadowCuts
         ProcessOne2dEffectLightOriginal = (decltype(ProcessOne2dEffectLightOriginal))injector::GetBranchDestination(effectLight.get_first(effectLightCall)).as_int();
         injector::MakeCALL(effectLight.get_first(effectLightCall), ProcessOne2dEffectLight, true);
         shAddSceneLightOrdered = safetyhook::create_inline(ordered.get_first(), AddSceneLightOrdered);
-        CRenderPhaseDeferredLighting_LightsToScreen::OnAfterCopyLight() += LinkedLights::Collect;
     }
 }
 
