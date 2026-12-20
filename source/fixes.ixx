@@ -702,6 +702,9 @@ namespace ConsolePreRender
         // CWorldScan::ScanWorld already covers the camera cell. Complete the nearest
         // 2x2 block of 50 m sectors in Xenon's order.
         auto fx = camera[0] * 0.02f + 60.0f, fy = camera[1] * 0.02f + 60.0f;
+        // The viewport can be invalid during shutdown. Leave room for the neighbor offset.
+        if (!(std::abs(fx) < float(INT_MAX) && std::abs(fy) < float(INT_MAX)))
+            return;
         auto x = int(std::floor(fx)), y = int(std::floor(fy));
         auto nx = x + (x < int(fx + 0.5f) ? 1 : -1);
         auto ny = y + (y < int(fy + 0.5f) ? 1 : -1);
@@ -730,17 +733,26 @@ namespace ConsolePreRender
     {
         // The repeat and LOD bases come from CRenderer::ConstructPtrList and
         // CRenderer::ScanBigBuildingList respectively.
-        auto scan = hook::pattern("F7 80 E8 08 00 00 00 01 00 00 0F 84 ? ? ? ? 80 BE F0 02 00 00 00");
+        const bool legacy = EntityLights::legacy;
+        auto scan = hook::pattern(legacy
+            ? "F7 80 E8 08 00 00 00 01 00 00 0F 84 ? ? ? ? 80 BB F0 02 00 00 00"
+            : "F7 80 E8 08 00 00 00 01 00 00 0F 84 ? ? ? ? 80 BE F0 02 00 00 00");
         auto queue = hook::pattern("56 8B 74 24 08 8B 46 28 A8 10 74 16 A8 20 75 12 6A 10 B9 ? ? ? ? E8 ? ? ? ? 89 30 83 4E 28 20 5E C3");
-        auto sector = hook::pattern("8B 44 24 04 56 33 F6 85 C0 0F 4F F0 8B 44 24 0C 33 C9 85 C0 0F 4F C8 BA 77 00 00 00");
-        auto repeat = hook::pattern("8D 04 89 57 8B EE 8D 3C 85 ? ? ? ? 85 DB 78 5F 85 D2 78 5B");
-        auto lod = hook::pattern("8D 04 48 8B 3C 85 ? ? ? ? 85 FF 0F 84 ? ? ? ? 8B 37");
+        auto sector = hook::pattern(legacy
+            ? "8B 44 24 04 33 C9 85 C0 0F 9E C1 83 E9 01 23 C8 83 F9 77 7C 05 B9 77 00 00 00"
+            : "8B 44 24 04 56 33 F6 85 C0 0F 4F F0 8B 44 24 0C 33 C9 85 C0 0F 4F C8 BA 77 00 00 00");
+        auto repeat = hook::pattern(legacy
+            ? "8D 3C 80 8B DE 8D 3C BD ? ? ? ? 7C 3D 85 D2 7C 39 83 F9 78 7D 34 83 FA 78 7D 2F 52 51 E8"
+            : "8D 04 89 57 8B EE 8D 3C 85 ? ? ? ? 85 DB 78 5F 85 D2 78 5B");
+        auto lod = hook::pattern(legacy
+            ? "C1 E2 04 2B D0 8B 45 08 8D 04 50 8B 1C 85 ? ? ? ? 85 DB 8D 04 85"
+            : "8D 04 48 8B 3C 85 ? ? ? ? 85 FF 0F 84 ? ? ? ? 8B 37");
         if (scan.size() != 1 || queue.size() != 1 || sector.size() != 1 || repeat.size() != 1 || lod.size() != 1)
             return;
         CWorld__GetSector = (decltype(CWorld__GetSector))sector.get_first();
         CRenderer__AddEntityToPreRenderList = (decltype(CRenderer__AddEntityToPreRenderList))queue.get_first();
-        ms_aRepeatSectors = *repeat.get_first<PtrList*>(9);
-        ms_aLodPtrLists = *lod.get_first<PtrList*>(6);
+        ms_aRepeatSectors = *repeat.get_first<PtrList*>(legacy ? 8 : 9);
+        ms_aLodPtrLists = *lod.get_first<PtrList*>(legacy ? 14 : 6);
         // CRenderer::ScanWorld holds the current phase in EAX between the HD and LOD scans.
         static auto ScanWorldHook = safetyhook::create_mid(scan.get_first(), [](SafetyHookContext& regs)
         {
@@ -2585,9 +2597,7 @@ public:
                 }
             }
 
-            // The ScanWorld hook and sector bindings are specific to Complete Edition.
-            if (!EntityLights::legacy)
-                ConsolePreRender::Init();
+            ConsolePreRender::Init();
 
             // Keep the lights of fixtures just out of view
             {
