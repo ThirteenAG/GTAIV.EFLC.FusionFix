@@ -9,6 +9,7 @@ import comvars;
 import natives;
 import settings;
 import shaders;
+import nightshadows;
 
 namespace CTaskComplexGangDriveby
 {
@@ -1142,7 +1143,10 @@ namespace FixtureLights
         static auto ProcessLightsHook = safetyhook::create_mid(EntityLights::CEntity__ProcessLightsForEntity, [](SafetyHookContext& regs)
         {
             if (!EntityLights::gatheringShadows)
+            {
+                LinkedLights::entity = regs.ecx;
                 NoteProcessed(regs.ecx, *(float*)(regs.esp + 4));
+            }
         });
 
         // Submit skipped fixtures in CVisualEffects::UpdateAfterPreRender before Coronas::Push
@@ -1150,6 +1154,7 @@ namespace FixtureLights
         static auto BeforeCoronaPushHook = safetyhook::create_mid(beforePush.get_first(17), [](SafetyHookContext&)
         {
             ProcessSkipped();
+            LinkedLights::Resolve();
         });
 
         // A partial installation can leave the queue growing without a consumer.
