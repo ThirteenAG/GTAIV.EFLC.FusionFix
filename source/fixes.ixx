@@ -794,23 +794,23 @@ namespace FixtureLights
         return distance > 0.0f && IsNear(Position(entity), distance);
     }
 
-    // A linked LOD may already be supplying the light while the object streams in.
-    uintptr_t LightParent(uintptr_t entity)
+    bool LodBlocksDetailLights(uintptr_t entity, bool embedded)
     {
         auto lod = *(uintptr_t*)(entity + 0x4C);
-        return lod && (*(uint32_t*)(lod + 0x24) & 0x800000) ? lod : 0;
-    }
+        if (!lod)
+            return false;
 
-    // A detailed model can still have full alpha before its native fade starts.
-    // Respect the selected opaque LOD even when it contains no lights.
-    bool IsLodActive(uintptr_t entity)
-    {
-        auto lod = *(uintptr_t*)(entity + 0x4C);
-        if (!lod || !CRenderer::ms_canPreRender || *(uint8_t*)(lod + 0x63) != 255 || !(*(uint32_t*)(lod + 0x24) & 0x20))
+        // Leave the crossfade to CEntity::PreRender when the LOD has its own lights.
+        auto flags = *(uint32_t*)(lod + 0x24);
+        if (embedded && (flags & 0x800000))
+            return true;
+
+        // Even an unlit LOD can be selected while the detailed model still has full alpha.
+        if (!(flags & 0x20) || *(uint8_t*)(lod + 0x63) != 255 || !CRenderer::ms_canPreRender)
             return false;
 
         auto mask = *CRenderer::ms_canPreRender & *(uint32_t*)(entity + 8) & *(uint32_t*)(lod + 8);
-        if (*(uint32_t*)(lod + 0x24) & 0xC0)
+        if (flags & 0xC0)
             mask &= ~*(uint32_t*)(lod + 0xC);
         return mask != 0;
     }
@@ -818,7 +818,7 @@ namespace FixtureLights
     bool CanShowEmbeddedLights(uintptr_t entity, uintptr_t model)
     {
         // CEntity::PreRender clamps the light fade to zero when model +0x5C is zero.
-        return *(uint32_t*)(model + 0x5C) && !LightParent(entity) && !IsLodActive(entity) &&
+        return *(uint32_t*)(model + 0x5C) && !LodBlocksDetailLights(entity, true) &&
             !EntityLights::CPortal__GetNoExteriorLights();
     }
 
@@ -978,7 +978,7 @@ namespace FixtureLights
                         continue;
                     fade = alpha ? float(alpha) / 255.0f : 1.0f;
                 }
-                else if (!EntityLights::GetLightFade((uint8_t*)entity, false, fade) || IsLodActive(entity))
+                else if (!EntityLights::GetLightFade((uint8_t*)entity, false, fade) || LodBlocksDetailLights(entity, false))
                     continue;
 
                 if (!IsNear(Position(entity), LightRange) && !CheckLights(entity, fixture.model,
