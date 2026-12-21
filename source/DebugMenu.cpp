@@ -533,6 +533,13 @@ namespace DebugMenu
             viewFov = fov;
         }
 
+        // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+        injector::hook_back<void(__fastcall*)(void*, void*, void*, float, float, float, float)> hbSetPerspective;
+        void __fastcall SetPerspective(void* viewports, void* edx, void* viewport, float fov, float aspect, float zNear, float zFar)
+        {
+            hbSetPerspective.fun(viewports, edx, viewport, viewFov.value_or(fov), aspect, zNear, zFar);
+        }
+
         class Init
         {
         public:
@@ -541,23 +548,38 @@ namespace DebugMenu
                 FusionFix::onInitEvent() += []
                 {
                     auto view = hook::pattern("E8 ? ? ? ? F3 0F 10 46 54 51 8B CB F3 0F 11 04 24 E8 ? ? ? ? F3 0F 10 46 58");
-                    if (view.empty()) // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0: not supported
-                        return;
-
-                    CViewportGame__vftable = *hook::pattern("C7 86 60 05 00 00 00 00 00 00 C7 06 ? ? ? ? EB 02 33 F6 6A 10 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? 89 30 E8 ? ? ? ? 8B 4F 08 6A 00").get_first<void*>(12);
-                    static auto ViewHook = safetyhook::create_mid(view.get_first(), [](SafetyHookContext& regs)
+                    if (!view.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
                     {
-                        OnFinalView(regs.edi, reinterpret_cast<float*>(regs.eax));
-                    });
-                    static auto ProjectionHook = safetyhook::create_mid(hook::pattern("F3 0F 10 46 50 F3 0F 11 4C 24 04 F3 0F 11 04 24 53 E8").get_first(5), [](SafetyHookContext& regs)
-                    {
-                        if (viewFov)
-                            regs.xmm0.f32[0] = *viewFov;
-                    });
+                        CViewportGame__vftable = *hook::pattern("C7 86 60 05 00 00 00 00 00 00 C7 06 ? ? ? ? EB 02 33 F6 6A 10 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? 89 30 E8 ? ? ? ? 8B 4F 08 6A 00").get_first<void*>(12);
+                        static auto ViewHook = safetyhook::create_mid(view.get_first(), [](SafetyHookContext& regs)
+                        {
+                            OnFinalView(regs.edi, reinterpret_cast<float*>(regs.eax));
+                        });
+                        static auto ProjectionHook = safetyhook::create_mid(hook::pattern("F3 0F 10 46 50 F3 0F 11 4C 24 04 F3 0F 11 04 24 53 E8").get_first(5), [](SafetyHookContext& regs)
+                        {
+                            if (viewFov)
+                                regs.xmm0.f32[0] = *viewFov;
+                        });
 
-                    auto models = hook::pattern("8B 44 24 04 89 44 24 04 66 A1 ? ? ? ? 66 85 C0 74 3F 68 ? ? ? ? 0F B7 C0 6A 08 50 FF 35");
-                    modelCount = *models.get_first<uint16_t*>(10);
-                    modelTable = *models.get_first<uint32_t**>(32);
+                        auto models = hook::pattern("8B 44 24 04 89 44 24 04 66 A1 ? ? ? ? 66 85 C0 74 3F 68 ? ? ? ? 0F B7 C0 6A 08 50 FF 35");
+                        modelCount = *models.get_first<uint16_t*>(10);
+                        modelTable = *models.get_first<uint32_t**>(32);
+                    }
+                    else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                    {
+                        CViewportGame__vftable = *hook::pattern("F3 0F 11 86 60 05 00 00 C7 06 ? ? ? ? EB 02 33 F6 6A 10").get_first<void*>(10);
+                        // Before the matrix is pushed for the call
+                        static auto ViewHook = safetyhook::create_mid(hook::pattern("8D 4C 24 30 51 8B CE 89 83 38 05 00 00 E8 ? ? ? ? D9 47 54 51").get_first(4), [](SafetyHookContext& regs)
+                        {
+                            OnFinalView(regs.ebx, reinterpret_cast<float*>(regs.ecx));
+                        });
+                        // A call, not a mid hook: other modules find and replace the same call
+                        hbSetPerspective.fun = injector::MakeCALL(hook::pattern("D9 47 50 D9 1C 24 56 E8 ? ? ? ? 5F 5E 5B 8B E5 5D C3").get_first(7), SetPerspective, true).get();
+
+                        auto models = hook::pattern("66 A1 ? ? ? ? 66 85 C0 76 ? 8B 0D ? ? ? ? 68 ? ? ? ? 0F B7 C0 6A 08 50 51 8D 54 24 14 52 E8 ? ? ? ? 83 C4 14 85 C0 74 ? 83 C0 04 74 ? 8B 00 C3 83 C8 FF C3");
+                        modelCount = *models.get_first<uint16_t*>(2);
+                        modelTable = *models.get_first<uint32_t**>(13);
+                    }
 
                     FusionFix::onGameProcessEvent() += Update;
 

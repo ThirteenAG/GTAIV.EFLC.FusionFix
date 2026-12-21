@@ -306,6 +306,15 @@ namespace GTAIVOverlay
                         AttachShaders(reinterpret_cast<IDirect3DDevice9*>(regs.eax), false);
                     });
                 }
+                else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                {
+                    pattern = hook::pattern("8B 51 38 68 ? ? ? ? 56 68 ? ? ? ? FF D2 85 C0");
+                    static auto device = *pattern.get_first<IDirect3DDevice9*>(10);
+                    static auto DeviceCreatedHook = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)
+                    {
+                        AttachShaders(device, false);
+                    });
+                }
 
                 GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                     reinterpret_cast<LPCWSTR>(&Present), &host);
