@@ -6,6 +6,8 @@
 #include <Xinput.h>
 #include "OverlayInput.hpp"
 #include <overlay/OverlayD3D9.hpp>
+#include <overlay/Debug.hpp>
+#include <overlay/shaders/Page.hpp>
 #include <upscaler/graphics_api.h>
 
 import common;
@@ -52,6 +54,11 @@ namespace GTAIVOverlay
                 auto mouse = static_cast<const DIMOUSESTATE*>(data);
                 for (int i = 0; i < 3; ++i) overlay.MouseButton(i, (mouse->rgbButtons[i] & 0x80) != 0);
                 if (!bufferedMouse) overlay.MouseWheel(float(mouse->lZ) / WHEEL_DELTA);
+            }
+            if (SUCCEEDED(result) && data && asi_debug::FreeCamera::Active() && !overlay.IsOpen() && (size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2)))
+            {
+                auto mouse = static_cast<const DIMOUSESTATE*>(data);
+                asi_debug::FreeCamera::AddMouse(mouse->lX, mouse->lY);
             }
             if (SUCCEEDED(result) && data && BlocksInput() && (size == 256 || size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2))) memset(data, 0, size);
             return result;
@@ -140,7 +147,11 @@ namespace GTAIVOverlay
         LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR)
         {
             LRESULT result = 0;
+            // Also a key released while the overlay is open: the camera would go on without it
+            if (message == WM_KEYUP || message == WM_SYSKEYUP) asi_debug::FreeCamera::Message(message, wp, lp);
             if (overlay.Message(hwnd, message, wp, lp, result)) return result;
+            // The mouse comes from DirectInput (DeviceState)
+            if (message != WM_INPUT && asi_debug::FreeCamera::Message(message, wp, lp)) return 0;
             if (message == WM_NCDESTROY)
             {
                 overlay.SetOpen(false);
@@ -195,11 +206,23 @@ namespace GTAIVOverlay
         }
     }
 
-    bool BlocksInput() { return overlay.BlocksInput(); }
+    bool IsOpen() { return overlay.BlocksInput(); }
+
+    bool BlocksInput()
+    {
+        // The game would act on the keys that end the free camera: it reads nothing until they are released
+        static std::atomic<bool> flew = false;
+        if (asi_debug::FreeCamera::BlocksGameInput())
+            flew = true;
+        else if (flew && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(asi_debug::FreeCamera::hotkey) & 0x8000))
+            flew = false;
+        return flew || overlay.BlocksInput();
+    }
 
     void AttachWindow(HWND window)
     {
         if (window && attachedWindow != window && SetWindowSubclass(window, WindowProc, subclassId, 0)) attachedWindow = window;
+        asi_debug::FreeCamera::window = attachedWindow;
     }
 
     namespace
@@ -245,6 +268,11 @@ namespace GTAIVOverlay
                 ui.Value("Resolution", resolution, "The back buffer's size");
             });
         }
+
+        void AttachShaders(IDirect3DDevice9* device, bool frame)
+        {
+            asi_overlay::shaders::Attach<IDirect3DVertexShader9*, IDirect3DPixelShader9*>(device, true, frame);
+        }
     }
 
     void Present(IDirect3DDevice9* device)
@@ -255,6 +283,7 @@ namespace GTAIVOverlay
         overlay.fallbackLanguage = languages[language >= 0 && language < int32_t(std::size(languages)) ? language : 0];
         overlay.pretransformed = true; // GTA IV: fixed-function T&L outputs black, see OverlayD3D9.hpp
         PollPad();
+        AttachShaders(device, true);
         overlay.Present(device, host);
     }
 
@@ -266,6 +295,18 @@ namespace GTAIVOverlay
             FusionFix::onInitEvent() += []
             {
                 RegisterDebugPages();
+
+                // The shader page lists what is created after this: the device was made just now, and its first swap chain is
+                // asked for next
+                auto pattern = hook::pattern("68 ? ? ? ? 8B 08 6A 00 50 FF 51 38 85 C0");
+                if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+                {
+                    static auto DeviceCreatedHook = safetyhook::create_mid(pattern.get(0).get<void>(5), [](SafetyHookContext& regs)
+                    {
+                        AttachShaders(reinterpret_cast<IDirect3DDevice9*>(regs.eax), false);
+                    });
+                }
+
                 GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                     reinterpret_cast<LPCWSTR>(&Present), &host);
                 auto originals = IATHook::Replace(GetModuleHandleW(nullptr), "DINPUT8.DLL", std::forward_as_tuple("DirectInput8Create", DirectInputCreate));

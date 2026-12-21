@@ -150,7 +150,7 @@ public:
         static auto confine = FusionFixSettings.GetRef("PREF_CONFINECURSOR");
 
         // Free while unfocused or minimized, and while the settings overlay is open
-        if (!confine->get() || !gWnd || GetForegroundWindow() != gWnd || IsIconic(gWnd) || GTAIVOverlay::BlocksInput())
+        if (!confine->get() || !gWnd || GetForegroundWindow() != gWnd || IsIconic(gWnd) || GTAIVOverlay::IsOpen())
         {
             Release();
             return;
