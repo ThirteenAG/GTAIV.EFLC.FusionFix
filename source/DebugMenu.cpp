@@ -420,10 +420,10 @@ namespace DebugMenu
                     if (!god)
                         Queue([] { Natives::SetCharInvincible(ped, false); });
                 }
-                ui.Value("Health", std::to_string(now.health));
+                ui.Value("Health", std::to_string(now.health > 100 ? now.health - 100 : 0) + "%"); // dead at 100, full at 200
                 if (ui.Button("Full health", nullptr, "Fill"))
                     Queue([] { Natives::SetCharHealth(ped, 200); });
-                ui.Value("Armour", std::to_string(now.armour));
+                ui.Value("Armour", std::to_string(now.armour) + "%");
                 if (ui.Button("Full armour", nullptr, "Fill"))
                     Queue([] { Natives::AddArmourToChar(ped, 100); });
                 int wanted = int(now.wanted);
