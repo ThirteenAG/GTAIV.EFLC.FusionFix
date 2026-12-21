@@ -64,5 +64,8 @@ Select a brightness setting below to see its calibration pattern.
 [FF_HDRCAL_SDR]
 The calibration patterns of the brightness settings appear here when HDR output is on.
 
+[LANG_J:CE]
+Japanese
+
 [DUMMY_l11]
 Dummy label.

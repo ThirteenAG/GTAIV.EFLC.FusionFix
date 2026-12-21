@@ -81,7 +81,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 #### Display
 
 - **FOV**, adjusts in-game field of view
-- **Language**, switch languages in-game like in previous versions
+- **Language**, switch languages in-game like in previous versions, including Japanese in all three games of the Complete Edition
 - **Definition**, toggle the old fuzzy look from consoles
 - **Console Gamma**, restores contrasted look from consoles
 - **Console Auto Exposure**, restores the stronger auto exposure / eye adaptation effect from consoles
@@ -481,6 +481,8 @@ GTAIV_DIR=C:\Program Files (x86)\Steam\steamapps\common\Grand Theft Auto IV\GTAI
 ```
 
 The build then copies the built `GTAIV.EFLC.FusionFix.asi` into the `plugins` folder of that game folder, replacing the plugin that is already installed there, and debugging launches `GTAIV.exe` from there. The `.env` file is ignored by git. Without it, nothing is copied.
+
+To rebuild the text, texture dictionaries and archives in `data`, run `buildgxt.bat`, `buildwtd.bat` and `buildimg.bat` from the repository root.
 
 # Reporting more issues
 
