@@ -220,8 +220,11 @@ namespace ShadowCuts
                 }
             }
         }
+        auto previousSource = EntityLights::fullStrengthSource;
+        EntityLights::fullStrengthSource = fade == 1.0f && !EntityLights::gatheringShadows ? source : 0;
         ProcessOne2dEffectLightOriginal(effect, matrix, fade, volumeFade, coronaFade, seed, source,
             interior, room, texture, force, statics, dynamics);
+        EntityLights::fullStrengthSource = previousSource;
         randomSample = previousSample;
     }
 

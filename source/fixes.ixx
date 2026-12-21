@@ -603,44 +603,276 @@ namespace CameraAutoCenter
     }
 }
 
-// The lights of fixtures out of view. The game processes an entity's lights (lampposts, wall lamps) only when a render
-// phase's scan returned the entity, although its light code also takes entities out of view within 35 units of the
-// camera. A lamppost just behind the camera still lights the ground in view, but with Night Shadows off no phase returns
-// it, so its light pool comes and goes as the camera turns. Fixtures near the camera that the game skipped in a frame
-// get their lights processed after the game's own pass.
+// Restore Xenon's neighboring-sector scan in CRenderer::ScanWorld. Offscreen entities
+// can need CEntity::PreRender for lights, animation and effects even when the normal
+// CRenderer::ScanSectorList and CRenderer::ScanBigBuildingList callbacks miss them.
+// CRenderer::PreRenderEntities handles the queue before FixtureLights checks skipped fixtures.
+namespace ConsolePreRender
+{
+    struct PtrNode
+    {
+        uintptr_t entity;
+        PtrNode* next;
+    };
+    using PtrList = PtrNode*;
+
+    PtrList* (__cdecl* CWorld__GetSector)(int, int) = nullptr;
+    void (__cdecl* CRenderer__AddEntityToPreRenderList)(uintptr_t) = nullptr;
+    PtrList* ms_aRepeatSectors = nullptr;
+    PtrList* ms_aLodPtrLists = nullptr;
+
+    // Supplemental entries start with no visibility in any phase. The native queue checks
+    // the pre-render and already-queued bits. Normal sector scans still determine visibility.
+    void QueueEntity(uintptr_t entity)
+    {
+        *(uint32_t*)(entity + 8) = 0;
+        *(uint32_t*)(entity + 12) = 0;
+        CRenderer__AddEntityToPreRenderList(entity);
+    }
+
+    // Xenon's CRenderer::ConstructPtrList filters the seven lists by render phase.
+    // Buildings and dummies use the 120x120 grid. Repeat sectors wrap every 16 cells.
+    void ConstructPtrList(int x, int y, PtrList** lists, uintptr_t phase)
+    {
+        auto flags = *(uint32_t*)(phase + 0x8E8);
+        auto repeat = ms_aRepeatSectors + 5 * ((y & 15) * 16 + (x & 15));
+        auto sector = unsigned(x) < 120 && unsigned(y) < 120 ? CWorld__GetSector(x, y) : nullptr;
+        lists[0] = (flags & 0x80) && sector ? sector : nullptr;
+        lists[1] = flags & 4 ? repeat + 2 : nullptr;
+        lists[2] = (flags & 4) && sector ? sector + 1 : nullptr;
+        lists[3] = flags & 2 ? repeat : nullptr;
+        lists[4] = flags & 1 ? repeat + 1 : nullptr;
+        lists[5] = flags & 0x800000 ? repeat + 3 : nullptr;
+        lists[6] = flags & 0x800000 ? repeat + 4 : nullptr;
+    }
+
+    // CRenderer::AddToPreRenderList uses a 30 m range for ordinary non-ped entities.
+    // The phase distance origin differs from the camera position used to choose sectors.
+    void AddToPreRenderList(int x, int y, uintptr_t phase)
+    {
+        PtrList* lists[7];
+        ConstructPtrList(x, y, lists, phase);
+        auto camera = (const float*)(phase + 0x910); // PC equivalent of Xenon's phase +0x900
+        for (auto list : lists)
+        {
+            for (auto node = list ? *list : nullptr; node; node = node->next)
+            {
+                auto entity = node->entity;
+                auto flags = *(uint32_t*)(entity + 0x24);
+                if (!(flags & 0x20)) // CEntity rendering enabled
+                    continue;
+                auto state = *(uint32_t*)(entity + 0x28);
+                auto type = (state >> 6) & 15;
+                if (!(flags & 0x800000) && type != 2) // Lights and vehicles bypass PRE_RENDER_DIST.
+                {
+                    if (!(state & 0x10) || type == 3)
+                        continue;
+                    auto matrix = *(uintptr_t*)(entity + 0x20);
+                    auto position = (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
+                    auto dx = position[0] - camera[0], dy = position[1] - camera[1], dz = position[2] - camera[2];
+                    if (!(dx * dx + dz * dz + dy * dy < 900.0f))
+                        continue;
+                }
+                QueueEntity(entity);
+            }
+        }
+    }
+
+    // CRenderer::AddToLodPreRenderList skips entries with children and has no 30 m test.
+    void AddToLodPreRenderList(int x, int y)
+    {
+        if (unsigned(x) >= 30 || unsigned(y) >= 30)
+            return;
+        for (auto node = ms_aLodPtrLists[y * 30 + x]; node; node = node->next)
+        {
+            auto entity = node->entity;
+            auto state = *(uint32_t*)(entity + 0x28);
+            if (*(uint8_t*)(entity + 0x61) || (!(state & 0x10) && ((state >> 6) & 15) != 2))
+                continue;
+            QueueEntity(entity);
+        }
+    }
+
+    void ScanNearbySectors(uintptr_t phase)
+    {
+        // Only phases included in CRenderer::ms_canPreRender request the extra scan.
+        if (!(*(uint32_t*)(phase + 0x8E8) & 0x2000000))
+            return;
+        auto camera = (const float*)(phase + 0x120); // ScanWorld's viewport camera-to-world translation
+        // CWorldScan::ScanWorld already covers the camera cell. Complete the nearest
+        // 2x2 block of 50 m sectors in Xenon's order.
+        auto fx = camera[0] * 0.02f + 60.0f, fy = camera[1] * 0.02f + 60.0f;
+        // The viewport can be invalid during shutdown. Leave room for the neighbor offset.
+        if (!(std::abs(fx) < float(INT_MAX) && std::abs(fy) < float(INT_MAX)))
+            return;
+        auto x = int(std::floor(fx)), y = int(std::floor(fy));
+        auto nx = x + (x < int(fx + 0.5f) ? 1 : -1);
+        auto ny = y + (y < int(fy + 0.5f) ? 1 : -1);
+        AddToPreRenderList(nx, ny, phase);
+        AddToPreRenderList(x, ny, phase);
+        AddToPreRenderList(nx, y, phase);
+
+        // LOD sectors are 200 m across.
+        fx = camera[0] * 0.005f + 15.0f;
+        fy = camera[1] * 0.005f + 15.0f;
+        x = int(fx);
+        y = int(fy);
+        // Xenon compares the fractional offsets with 4 and -3, selecting the negative
+        // neighbor on each axis inside the grid. This is distinct from the HD half-cell test.
+        auto dx = fx - x < 4.0f ? -1 : (fx - x > -3.0f ? 1 : 0);
+        auto dy = fy - y < 4.0f ? -1 : (fy - y > -3.0f ? 1 : 0);
+        if (dx)
+            AddToLodPreRenderList(x + dx, y);
+        if (dy)
+            AddToLodPreRenderList(x, y + dy);
+        if (dx && dy)
+            AddToLodPreRenderList(x + dx, y + dy);
+    }
+
+    void Init()
+    {
+        // The repeat and LOD bases come from CRenderer::ConstructPtrList and
+        // CRenderer::ScanBigBuildingList respectively.
+        const bool legacy = EntityLights::legacy;
+        auto scan = hook::pattern(legacy
+            ? "F7 80 E8 08 00 00 00 01 00 00 0F 84 ? ? ? ? 80 BB F0 02 00 00 00"
+            : "F7 80 E8 08 00 00 00 01 00 00 0F 84 ? ? ? ? 80 BE F0 02 00 00 00");
+        auto queue = hook::pattern("56 8B 74 24 08 8B 46 28 A8 10 74 16 A8 20 75 12 6A 10 B9 ? ? ? ? E8 ? ? ? ? 89 30 83 4E 28 20 5E C3");
+        auto sector = hook::pattern(legacy
+            ? "8B 44 24 04 33 C9 85 C0 0F 9E C1 83 E9 01 23 C8 83 F9 77 7C 05 B9 77 00 00 00"
+            : "8B 44 24 04 56 33 F6 85 C0 0F 4F F0 8B 44 24 0C 33 C9 85 C0 0F 4F C8 BA 77 00 00 00");
+        auto repeat = hook::pattern(legacy
+            ? "8D 3C 80 8B DE 8D 3C BD ? ? ? ? 7C 3D 85 D2 7C 39 83 F9 78 7D 34 83 FA 78 7D 2F 52 51 E8"
+            : "8D 04 89 57 8B EE 8D 3C 85 ? ? ? ? 85 DB 78 5F 85 D2 78 5B");
+        auto lod = hook::pattern(legacy
+            ? "C1 E2 04 2B D0 8B 45 08 8D 04 50 8B 1C 85 ? ? ? ? 85 DB 8D 04 85"
+            : "8D 04 48 8B 3C 85 ? ? ? ? 85 FF 0F 84 ? ? ? ? 8B 37");
+        if (scan.size() != 1 || queue.size() != 1 || sector.size() != 1 || repeat.size() != 1 || lod.size() != 1)
+            return;
+        CWorld__GetSector = (decltype(CWorld__GetSector))sector.get_first();
+        CRenderer__AddEntityToPreRenderList = (decltype(CRenderer__AddEntityToPreRenderList))queue.get_first();
+        ms_aRepeatSectors = *repeat.get_first<PtrList*>(legacy ? 8 : 9);
+        ms_aLodPtrLists = *lod.get_first<PtrList*>(legacy ? 14 : 6);
+        // CRenderer::ScanWorld holds the current phase in EAX between the HD and LOD scans.
+        static auto ScanWorldHook = safetyhook::create_mid(scan.get_first(), [](SafetyHookContext& regs)
+        {
+            ScanNearbySectors(regs.eax);
+        });
+    }
+}
+
+// IV's 35 m allowance for offscreen lights only helps if a render phase finds the fixture.
+// With Night Shadows off, IV can miss a lamppost behind the camera even if its pool of light is in view.
+// Track exterior fixtures as they stream in and process skipped ones after pre-render, even on camera cuts.
 namespace FixtureLights
 {
     constexpr float LightRange = 35.0f; // CEntity::ProcessLightsForEntity's offscreen allowance
-    constexpr float SearchMargin = 25.0f; // Camera travel between searches
-    constexpr float SearchRange = LightRange + SearchMargin;
-    constexpr uint32_t SearchFrames = 15;
+
+    enum class InitialAlpha : uint8_t { Native, Opaque, Reset };
+    uint32_t lastPreservedFrame = 0;
 
     struct Fixture
     {
-        rage::fwPool<void*>* pool;
-        int32_t index;
-        uintptr_t entity;
-        bool processed;
+        int32_t handle;
+        uintptr_t model;
+        float left, right, bottom, top;
+        bool processed = false;
+        bool modelOnly = false;
+        InitialAlpha initialAlpha = InitialAlpha::Native;
+        uint8_t step = 0;
+        uintptr_t resource = 0;
+        uint32_t lastFrame = 0;
+
+        // A new object can go straight from opaque to transparent while its first model
+        // is still streaming. An intermediate alpha or a fade after loading belongs to IV.
+        void ObserveAlpha(uint8_t alpha, bool loaded)
+        {
+            if (initialAlpha == InitialAlpha::Opaque)
+            {
+                if (!loaded && !alpha)
+                    initialAlpha = InitialAlpha::Reset;
+                else if (loaded || alpha != 255)
+                    initialAlpha = InitialAlpha::Native;
+            }
+            else if (alpha)
+                initialAlpha = InitialAlpha::Native;
+        }
+
+        void Include(const float* point, float range)
+        {
+            left = std::min(left, point[0] - range);
+            right = std::max(right, point[0] + range);
+            bottom = std::min(bottom, point[1] - range);
+            top = std::max(top, point[1] + range);
+        }
     };
-    std::vector<Fixture> fixtures; // Sorted by entity
-    int32_t searchPosition = 0;
 
     float* pCameraPosition = nullptr;
+    uintptr_t* pGameViewport = nullptr;
 
     uintptr_t (__thiscall* CBaseModelInfo__Get2dEffect)(uintptr_t, int32_t) = nullptr;
     void (__thiscall* CEntity__TransformIntoWorldSpace)(uintptr_t, float*, const float*) = nullptr;
 
-    bool IsNear(const float* position, float range)
+    float DistanceSquared(const float* position)
     {
         auto dx = position[0] - pCameraPosition[0], dy = position[1] - pCameraPosition[1], dz = position[2] - pCameraPosition[2];
-        return dx * dx + dy * dy + dz * dz <= range * range;
+        return dx * dx + dy * dy + dz * dz;
     }
 
-    // A building's origin can be well outside the light pool. Apply the same allowance at each fixed
-    // light, also keeping the light while the camera is inside its radius. The game still tests the
-    // individual lights against the view and applies their time, room and distance fades.
-    bool HasNearbyLight(uintptr_t entity, uintptr_t model, uint32_t count, float margin)
+    bool IsNear(const float* position, float range)
     {
+        return DistanceSquared(position) <= range * range;
+    }
+
+    const float* Position(uintptr_t entity)
+    {
+        auto matrix = *(uintptr_t*)(entity + 0x20);
+        return (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
+    }
+
+    float GetBoundCentreAndRadius(uintptr_t entity, float* centre)
+    {
+        // CEntity::GetBoundCentreAndRadius writes the world centre and returns the radius.
+        // CDynamicEntity uses the fragment bounds when available.
+        auto getBounds = (float (__thiscall*)(uintptr_t, float*))(*(uintptr_t**)entity)[23];
+        return getBounds(entity, centre);
+    }
+
+    bool IsSphereVisible(const rage::grcViewport* viewport, const float* position, float radius)
+    {
+        // Leave clipping to IV if the viewport was popped or belongs to another camera.
+        if (!viewport || !IsNear(viewport->mCameraMatrix[3], 0.5f))
+            return true;
+
+        for (const auto& plane : viewport->mFrustumClipPlanes)
+        {
+            if (plane.x * position[0] + plane.y * position[1] + plane.z * position[2] + plane.w < -radius)
+                return false;
+        }
+        return true;
+    }
+
+    // A building's origin can be far from its bulbs. Measure the 35 m allowance from each fixed bulb.
+    // Keep larger lights while the camera is inside their radius. Beyond it, test the sphere up to twice the radius.
+    bool IsLightInRange(const float* position, float radius)
+    {
+        auto distanceSq = DistanceSquared(position);
+        auto range = std::max(LightRange, radius);
+        if (distanceSq <= range * range)
+            return true;
+        if (!(radius > LightRange && distanceSq <= 4.0f * radius * radius))
+            return false;
+
+        auto viewport = rage::pCurrentViewport ? rage::GetCurrentViewport() : nullptr;
+        return IsSphereVisible(viewport, position, radius);
+    }
+
+    // Registration builds search bounds for buildings and dummies. At pre-render, one light admits
+    // the whole fixture. IV still checks each light against the view and applies time, room and distance fades.
+    bool CheckLights(uintptr_t entity, uintptr_t model, uint32_t count, Fixture* bounds = nullptr)
+    {
+        bool hasLight = false, hasFixedEffect = false;
+        float boneReach = 0.0f;
         for (uint32_t i = 0; i < count; i++)
         {
             auto effect = CBaseModelInfo__Get2dEffect(model, i);
@@ -648,116 +880,545 @@ namespace FixtureLights
                 continue;
             auto vtable = *(uintptr_t**)effect;
             auto GetType = (uint8_t (__thiscall*)(uintptr_t))vtable[1];
-            auto GetLight = (uint8_t* (__thiscall*)(uintptr_t))vtable[3]; // Non-const C2dEffect::GetLight
-            if (GetType(effect) != 0) // CLightAttr
+            auto type = GetType(effect);
+            if (type == 18) // Light shafts use the native allowance at the fixture origin.
+                hasLight = hasFixedEffect = true;
+            if (type != 0) // CLightAttr
                 continue;
+            auto GetLight = (uint8_t* (__thiscall*)(uintptr_t))vtable[3]; // Non-const C2dEffect::GetLight
             auto attributes = GetLight(effect);
             if (!attributes)
                 continue;
 
-            // Unbound (-1) and root (0) lights use the fixture's pose for the proximity test.
-            // Leave articulated lights to the game's bone handling.
+            hasLight = true;
+            auto offset = (const float*)(effect + 4); // C2dEffect position
+            auto radius = *(float*)(attributes + 56); // CLightAttr falloff
             auto bone = *(int32_t*)(attributes + 104); // CLightAttr bone tag
             if (bone != -1 && bone != 0)
+            {
+                // The sum of absolute offsets bounds the bulb's distance from the bone under any rotation.
+                // Leave the current pose and broken parts to IV.
+                boneReach = std::max(boneReach, radius + std::abs(offset[0]) + std::abs(offset[1]) + std::abs(offset[2]));
                 continue;
+            }
 
-            auto offset = (const float*)(effect + 4); // C2dEffect position
+            // Unbound (-1) and root (0) lights use the fixture transform.
+            hasFixedEffect = true;
             alignas(16) float local[4] = { offset[0], offset[1], offset[2] }, world[4];
             CEntity__TransformIntoWorldSpace(entity, world, local);
-            if (IsNear(world, std::max(LightRange, *(float*)(attributes + 56)) + margin)) // CLightAttr falloff
+            if (bounds)
+                bounds->Include(world, radius > LightRange ? 2.0f * radius : LightRange);
+            else if (IsLightInRange(world, radius))
                 return true;
         }
-        return false;
+
+        // Extending the range of a mixed fixture would also bring back its fixed lights or shafts.
+        if (hasFixedEffect || boneReach <= 0.0f)
+            return bounds && hasLight;
+
+        auto drawDistance = *(float*)(entity + 0x50); // Placement override or model draw distance
+        if (!pGameViewport || !std::isfinite(drawDistance) || drawDistance <= LightRange)
+            return bounds != nullptr;
+        if (bounds)
+        {
+            bounds->Include(Position(entity), drawDistance);
+            return true;
+        }
+
+        // Beyond 35 m require a drawable and nonzero alpha. Exclude interiors and phase-restricted fixtures.
+        if (!*(uintptr_t*)(entity + 0x34) || !*(uint8_t*)(entity + 0x63) ||
+            (*(uint32_t*)(entity + 0x24) & 0x80000C0) || !IsNear(Position(entity), drawDistance))
+            return false;
+
+        alignas(16) float centre[4];
+        auto radius = GetBoundCentreAndRadius(entity, centre);
+        if (!(radius > 0.0f) || !std::isfinite(radius) || !*pGameViewport)
+            return true;
+        // CViewport embeds the scene grcViewport at +0x10.
+        return IsSphereVisible((rage::grcViewport*)(*pGameViewport + 0x10), centre, radius + boneReach);
     }
 
-    // Lampposts are objects, or dummy objects before they become objects; other fixtures are part of the map. The pools
-    // hold tens of thousands of slots: each frame searches the next part of them, all of them every SearchFrames frames
-    void Search()
+    uintptr_t ModelResource(uintptr_t model)
     {
-        rage::fwPool<void*>* pools[] = { CObject::GetObjectsPool(), *EntityLights::pDummyPool, *EntityLights::pBuildingPool };
-        int32_t total = 0;
-        for (auto pool : pools)
-            total += pool ? pool->GetSize() : 0;
-        if (searchPosition >= total)
-            searchPosition = 0;
-        auto end = std::min(total, searchPosition + (total + int32_t(SearchFrames) - 1) / int32_t(SearchFrames));
+        if (auto drawable = *(uintptr_t*)(model + 8))
+            return drawable;
+        auto data = *(uintptr_t*)(model + 0xC);
+        return data ? *(uintptr_t*)data : 0;
+    }
 
-        // The part's earlier results, and those of pools that are gone
-        std::erase_if(fixtures, [&](const Fixture& fixture)
-        {
-            int32_t start = 0;
-            for (auto pool : pools)
-            {
-                if (fixture.pool == pool)
-                    return start + fixture.index >= searchPosition && start + fixture.index < end;
-                start += pool ? pool->GetSize() : 0;
-            }
+    bool CanPreserveAlpha(uintptr_t entity)
+    {
+        auto distance = *(float*)(entity + 0x50);
+        return distance > 0.0f && IsNear(Position(entity), distance);
+    }
+
+    bool LodBlocksDetailLights(uintptr_t entity, bool embedded)
+    {
+        auto lod = *(uintptr_t*)(entity + 0x4C);
+        if (!lod)
+            return false;
+
+        // Leave the crossfade to CEntity::PreRender when the LOD has its own lights.
+        auto flags = *(uint32_t*)(lod + 0x24);
+        if (embedded && (flags & 0x800000))
             return true;
-        });
 
-        bool found = false;
-        int32_t start = 0;
-        for (auto pool : pools)
+        // Even an unlit LOD can be selected while the detailed model still has full alpha.
+        if (!(flags & 0x20) || *(uint8_t*)(lod + 0x63) != 255 || !CRenderer::ms_canPreRender)
+            return false;
+
+        auto mask = *CRenderer::ms_canPreRender & *(uint32_t*)(entity + 8) & *(uint32_t*)(lod + 8);
+        if (flags & 0xC0)
+            mask &= ~*(uint32_t*)(lod + 0xC);
+        return mask != 0;
+    }
+
+    bool CanShowEmbeddedLights(uintptr_t entity, uintptr_t model)
+    {
+        // CEntity::PreRender clamps the light fade to zero when model +0x5C is zero.
+        return *(uint32_t*)(model + 0x5C) && !LodBlocksDetailLights(entity, true) &&
+            !EntityLights::CPortal__GetNoExteriorLights();
+    }
+
+    // A lamppost can switch between a dummy and an object as it streams. Index the fixture list
+    // by pool slot and check the handle's generation before reading the entity.
+    struct FixturePool
+    {
+        CPool<void*>* pool = nullptr;
+        uint8_t* storage = nullptr;
+        std::vector<int32_t> indices;
+        std::vector<Fixture> fixtures;
+
+        void Bind(CPool<void*>* current)
         {
-            auto size = pool ? pool->GetSize() : 0;
-            for (auto i = std::max(searchPosition - start, 0); i < size && start + i < end; i++)
+            auto data = current ? current->m_aStorage : nullptr;
+            auto size = current ? current->GetSize() : 0;
+            if (pool == current && storage == data && int32_t(indices.size()) == size)
+                return;
+            pool = current;
+            storage = data;
+            indices.assign(size, -1);
+            fixtures.clear();
+        }
+
+        int32_t Slot(uintptr_t entity) const
+        {
+            if (!storage || pool->m_nStorageSize <= 0)
+                return -1;
+            auto offset = entity - uintptr_t(storage);
+            auto slot = offset / pool->m_nStorageSize;
+            return slot < indices.size() && offset == slot * pool->m_nStorageSize ? int32_t(slot) : -1;
+        }
+
+        Fixture* Find(int32_t handle)
+        {
+            auto slot = handle >> 8;
+            if (slot < 0 || slot >= int32_t(indices.size()) || indices[slot] < 0)
+                return nullptr;
+            auto& fixture = fixtures[indices[slot]];
+            return fixture.handle == handle ? &fixture : nullptr;
+        }
+
+        void Remove(int32_t index)
+        {
+            auto slot = fixtures[index].handle >> 8;
+            fixtures[index] = fixtures.back();
+            indices[fixtures[index].handle >> 8] = index;
+            indices[slot] = -1;
+            fixtures.pop_back();
+        }
+
+        void Update(uintptr_t entity, bool add)
+        {
+            auto slot = Slot(entity);
+            if (slot < 0)
+                return;
+            Fixture previous{};
+            if (indices[slot] >= 0)
             {
-                auto entity = (uintptr_t)pool->GetSlot(i);
-                if (!entity)
-                    continue;
-                auto matrix = *(uintptr_t*)(entity + 0x20);
-                auto position = (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
-                auto nearOrigin = IsNear(position, SearchRange);
-                // Further away, only visible entities with exterior lights, the flags of EntityLights::GetLightFade
-                if (!nearOrigin && (!(*(uint32_t*)(entity + 0x28) & 0x10)
-                    || (*(uint32_t*)(entity + 0x24) & 0x8800000) != 0x800000))
-                    continue;
-                auto model = EntityLights::ModelInfo(entity);
-                auto count = model ? EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model) : 0;
-                if (count && (nearOrigin || HasNearbyLight(entity, model, count, SearchMargin)))
+                previous = fixtures[indices[slot]];
+                Remove(indices[slot]);
+            }
+            if (!add || uintptr_t(pool->GetSlot(slot)) != entity)
+                return;
+            auto flags = *(uint32_t*)(entity + 0x24);
+            if (flags & 0x8000000)
+                return;
+            bool early = !(flags & 0x800000);
+            if (early && (pool != CObject::GetObjectsPool() || (flags & 0x120) != 0x20 ||
+                *(uintptr_t*)(entity + 0x34) || !(*(uint32_t*)(entity + 0x28) & 0x10)))
+                return;
+
+            auto model = EntityLights::ModelInfo(entity);
+            if (!model)
+                return;
+            auto p = Position(entity);
+            Fixture fixture{ pool->GetIndex((void*)entity), model, p[0], p[0], p[1], p[1] };
+            fixture.Include(p, LightRange);
+            fixture.modelOnly = early;
+            bool same = previous.handle == fixture.handle && previous.model == model;
+            if (early)
+            {
+                if (same && previous.modelOnly)
+                    fixture = previous;
+                else if (!same && *(uint8_t*)(entity + 0x63) == 255 && !ModelResource(model))
+                    fixture.initialAlpha = InitialAlpha::Opaque;
+            }
+            else
+            {
+                if (!CheckLights(entity, model, EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model), &fixture))
+                    return;
+                if (same && previous.initialAlpha == InitialAlpha::Reset && previous.resource)
                 {
-                    fixtures.push_back({ pool, i, entity, false });
-                    found = true;
+                    fixture.initialAlpha = previous.initialAlpha;
+                    fixture.resource = previous.resource;
+                    fixture.step = previous.step;
+                    fixture.lastFrame = previous.lastFrame;
                 }
             }
-            start += size;
+            indices[slot] = int32_t(fixtures.size());
+            fixtures.push_back(fixture);
         }
-        searchPosition = end;
-        if (found)
-            std::sort(fixtures.begin(), fixtures.end(), [](const Fixture& a, const Fixture& b) { return a.entity < b.entity; });
+
+        // A streamed model can supply embedded lights before IV creates its drawable.
+        bool UpdateModel(Fixture& fixture, uintptr_t entity)
+        {
+            auto flags = *(uint32_t*)(entity + 0x24);
+            if ((flags & 0x88001E0) != 0x20 || *(uintptr_t*)(entity + 0x34) || !(*(uint32_t*)(entity + 0x28) & 0x10))
+                return false;
+
+            auto model = fixture.model;
+            auto resource = ModelResource(model);
+            fixture.ObserveAlpha(*(uint8_t*)(entity + 0x63), resource != 0);
+            if (resource == fixture.resource)
+                return true;
+            if (fixture.resource)
+                fixture.initialAlpha = InitialAlpha::Native;
+            fixture.resource = resource;
+            if (!resource)
+                return true;
+
+            // Only check the model if its resource adds effects beyond the count at +0x5A.
+            auto count = EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model);
+            return count > *(uint8_t*)(model + 0x5A) && CheckLights(entity, model, count, &fixture);
+        }
+
+        void Process(bool movable)
+        {
+            auto x = pCameraPosition[0], y = pCameraPosition[1];
+            for (int32_t i = 0; i < int32_t(fixtures.size());)
+            {
+                auto& fixture = fixtures[i];
+                // Objects can move without a drawable change. Buildings and dummies keep fixed bounds.
+                if (std::exchange(fixture.processed, false) ||
+                    (!movable && (x < fixture.left || x > fixture.right || y < fixture.bottom || y > fixture.top)))
+                {
+                    ++i;
+                    continue;
+                }
+                auto entity = uintptr_t(pool->GetAt(fixture.handle));
+                if (!entity || EntityLights::ModelInfo(entity) != fixture.model ||
+                    (fixture.modelOnly && !UpdateModel(fixture, entity)))
+                {
+                    Remove(i);
+                    continue;
+                }
+                ++i;
+
+                // Interior lights go through their rooms. The camera's room must allow exterior lights.
+                float fade;
+                if (fixture.modelOnly)
+                {
+                    if (!fixture.resource || !CanShowEmbeddedLights(entity, fixture.model))
+                        continue;
+                    auto alpha = *(uint8_t*)(entity + 0x63);
+                    if (!alpha && (fixture.initialAlpha != InitialAlpha::Reset || !CanPreserveAlpha(entity)))
+                        continue;
+                    fade = alpha ? float(alpha) / 255.0f : 1.0f;
+                }
+                else if (!EntityLights::GetLightFade((uint8_t*)entity, false, fade) || LodBlocksDetailLights(entity, false))
+                    continue;
+
+                if (!IsNear(Position(entity), LightRange) && !CheckLights(entity, fixture.model,
+                    EntityLights::CBaseModelInfo__GetNum2dEffects((void*)fixture.model)))
+                    continue;
+
+                if (fixture.modelOnly && fixture.initialAlpha == InitialAlpha::Reset)
+                    lastPreservedFrame = fixture.lastFrame = *CTimer::m_frameCount;
+                EntityLights::CEntity__ProcessLightsForEntity((void*)entity, fade);
+            }
+        }
+    };
+    FixturePool buildings, objects, dummies;
+
+    FixturePool* GetPool(uintptr_t entity)
+    {
+        switch ((*(uint32_t*)(entity + 0x28) >> 6) & 0xF)
+        {
+        case 1: return &buildings;
+        case 4: return &objects;
+        case 5: return &dummies;
+        default: return nullptr;
+        }
     }
 
-    void NoteProcessed(uintptr_t entity)
+    struct Change
     {
-        auto it = std::lower_bound(fixtures.begin(), fixtures.end(), entity, [](const Fixture& f, uintptr_t e) { return f.entity < e; });
-        if (it != fixtures.end() && it->entity == entity)
-            it->processed = true;
+        FixturePool* pool;
+        uintptr_t entity;
+        bool add;
+    };
+    std::mutex changeLock;
+    std::vector<Change> pending, changes;
+    std::vector<std::pair<FixturePool*, int32_t>> processed;
+
+    void BindPools()
+    {
+        buildings.Bind(*EntityLights::pBuildingPool);
+        objects.Bind(CObject::GetObjectsPool());
+        dummies.Bind(*EntityLights::pDummyPool);
     }
 
-    // As the game's pre-render of the entity does it: shown, its lights on, not inside an interior (those are drawn
-    // through their rooms), and the camera's room shows exterior lights
-    void Process(uintptr_t entity)
+    // Resolve changes on the pre-render thread. Objects can acquire embedded lights
+    // before CEntity::CreateDrawable sets the entity's light flag.
+    void QueueChange(uintptr_t entity, bool add)
     {
-        float fade;
-        if (EntityLights::GetLightFade((uint8_t*)entity, false, fade))
-            EntityLights::CEntity__ProcessLightsForEntity((void*)entity, fade);
+        if (auto pool = GetPool(entity))
+        {
+            std::scoped_lock lock(changeLock);
+            pending.push_back({ pool, entity, add });
+        }
+    }
+
+    // Keep the light steady through CRenderer::ProcessAlphaOnList's 16/255 fade-in.
+    // Leave the entity's own alpha unchanged.
+    void ContinueLight(Fixture& fixture, uintptr_t entity, float& fade)
+    {
+        auto alpha = *(uint8_t*)(entity + 0x63);
+        auto now = uint32_t(*CTimer::m_frameCount);
+        auto elapsed = now - fixture.lastFrame;
+        if (!alpha || elapsed > 1 || alpha != fixture.step + 16 * elapsed ||
+            std::abs(fade - float(alpha) / 255.0f) > 0.00001f ||
+            (*(uint32_t*)(entity + 0x24) & 0x88001E0) != 0x800020 || !(*(uint32_t*)(entity + 0x28) & 0x10) ||
+            ModelResource(fixture.model) != fixture.resource ||
+            !CanPreserveAlpha(entity) || !CanShowEmbeddedLights(entity, fixture.model))
+        {
+            fixture.initialAlpha = InitialAlpha::Native;
+            return;
+        }
+        fixture.step = alpha;
+        lastPreservedFrame = fixture.lastFrame = now;
+        fade = 1.0f;
+    }
+
+    void NoteProcessed(uintptr_t entity, float& fade)
+    {
+        auto list = GetPool(entity);
+        if (!list)
+            return;
+        if (processed.empty())
+            BindPools();
+        if (list->Slot(entity) < 0)
+            return;
+
+        // A slot can be reused between the native visit and the end of pre-render.
+        auto handle = list->pool->GetIndex((void*)entity);
+        processed.emplace_back(list, handle);
+        if (list != &objects || uint32_t(*CTimer::m_frameCount) - lastPreservedFrame > 1 || !*(uintptr_t*)(entity + 0x34))
+            return;
+
+        auto fixture = objects.Find(handle);
+        if (fixture && fixture->initialAlpha == InitialAlpha::Reset && fixture->resource &&
+            EntityLights::ModelInfo(entity) == fixture->model)
+            ContinueLight(*fixture, entity, fade);
+    }
+
+    // A shared LOD can stay visible for another child. Suppress a duplicate only when
+    // the corresponding detail light has reached the scene list at full strength.
+    struct LinkedLight
+    {
+        uintptr_t owner; // Only shared LODs without shafts can lose their light.
+        uintptr_t lod;
+        uintptr_t slod;
+        rage::CLightSource* record;
+    };
+
+    thread_local uintptr_t currentEntity = 0;
+    thread_local std::vector<LinkedLight> linkedLights;
+    thread_local uint32_t linkedFrame = 0;
+
+    void CollectLinkedLight(rage::CLightSource* record)
+    {
+        if (!record)
+            return;
+
+        if (linkedFrame != *CTimer::m_frameCount)
+        {
+            linkedLights.clear();
+            linkedFrame = *CTimer::m_frameCount;
+        }
+
+        // CLights::AddSceneLightOrdered can replace an earlier entry when the list fills.
+        for (auto& light : linkedLights)
+        {
+            if (light.record == record)
+            {
+                light = linkedLights.back();
+                linkedLights.pop_back();
+                break;
+            }
+        }
+
+        // CEntity::ProcessLightsForEntity uses the entity address plus the effect index as the source.
+        auto owner = currentEntity;
+        if (!owner || EntityLights::fullStrengthSource - owner >= 256 ||
+            record->mShadowTrackingID || record->mInteriorIndex != -1 ||
+            record->mIntensity <= 0.0f || *(uint8_t*)(owner + 0x63) != 255)
+            return;
+
+        // A detailed model and its SLOD can both submit lights while the intermediate LOD is absent.
+        auto lod = *(uintptr_t*)(owner + 0x4C);
+        auto slod = lod ? *(uintptr_t*)(lod + 0x4C) : 0;
+        if (*(uint8_t*)(owner + 0x61) <= 1 || record->mVolumeIntensity > 0.0f)
+            owner = 0;
+        if (!owner && !lod)
+            return;
+        linkedLights.push_back({ owner, lod, slod, record });
+    }
+
+    void ResolveLinkedLights()
+    {
+        currentEntity = 0;
+        if (linkedFrame == *CTimer::m_frameCount)
+        {
+            for (const auto& parent : linkedLights)
+            {
+                if (!parent.owner)
+                    continue;
+                auto& a = *parent.record;
+
+                for (const auto& child : linkedLights)
+                {
+                    if (child.record == parent.record || (child.lod != parent.owner && child.slod != parent.owner))
+                        continue;
+                    auto& b = *child.record;
+                    if (a.mType != b.mType || a.mRoomIndex != b.mRoomIndex || a.mRadius != b.mRadius)
+                        continue;
+
+                    // Bulbs on the two models can be offset by up to a metre.
+                    auto x = a.mPosition.x - b.mPosition.x;
+                    auto y = a.mPosition.y - b.mPosition.y;
+                    auto z = a.mPosition.z - b.mPosition.z;
+                    if (x * x + y * y + z * z <= 1.0f)
+                    {
+                        a.mIntensity = 0.0f;
+                        break;
+                    }
+                }
+            }
+        }
+        linkedLights.clear();
     }
 
     void ProcessSkipped()
     {
-        for (auto& fixture : fixtures)
+        if (processed.empty())
+            BindPools();
         {
-            if (!fixture.processed && fixture.pool->GetSlot(fixture.index) == (void*)fixture.entity)
-                Process(fixture.entity);
-            fixture.processed = false;
+            std::scoped_lock lock(changeLock);
+            changes.swap(pending);
         }
-        Search();
+        for (const auto& change : changes)
+            change.pool->Update(change.entity, change.add);
+        // Release the initial world load's allocation. Keep the small queues for normal streaming.
+        if (changes.size() > buildings.indices.size() + objects.indices.size() + dummies.indices.size())
+            std::vector<Change>().swap(changes);
+        else
+            changes.clear();
+
+        // Mark visits after registration so a fixture added this frame cannot be submitted twice.
+        for (auto [list, handle] : processed)
+        {
+            if (auto fixture = list->Find(handle))
+                fixture->processed = true;
+        }
+        buildings.Process(false);
+        objects.Process(true);
+        dummies.Process(false);
+        processed.clear();
+    }
+
+    void Init()
+    {
+        auto add = hook::pattern("56 8B 74 24 08 8B CE 89 35 ? ? ? ? E8 ? ? ? ? 84 C0 75 ? 8B 06 8B");
+        auto remove = hook::pattern("F7 46 24 00 00 00 08 8B 06");
+        auto create = hook::pattern("88 ? 5B 8B CF E8 ? ? ? ? 85 C0 7F 13 F6 47 5B 40 75 0D 6A 12 8B CF E8 ? ? ? ? 85 C0 7E 07 81 4E 24 00 00 80 00");
+        auto beforePush = hook::pattern("84 C0 74 0D F3 0F 10 05 ? ? ? ? F3 0F 11 04 24 E8 ? ? ? ? 83 3D");
+        if (add.size() != 1 || remove.size() != 1 || create.size() != 1 || beforePush.size() != 1)
+            return;
+
+        // Coronas::Push reads the same scene viewport as CLights::AddSceneLight, even after
+        // pre-render has popped the current viewport.
+        auto push = (uint8_t*)injector::GetBranchDestination(beforePush.get_first(17)).as_int();
+        if (push)
+        {
+            auto load = push + (EntityLights::legacy ? 0x11 : 0x0F);
+            if (load[0] == 0x8B && load[1] == (EntityLights::legacy ? 0x3D : 0x1D))
+                pGameViewport = *(uintptr_t**)(load + 2);
+        }
+
+        // CWorld::Add (exterior path), CWorld::Remove and CEntity::CreateDrawable all
+        // hold the entity in ESI. The drawable can arrive after the entity joins the world.
+        static auto WorldAddHook = safetyhook::create_mid(add.get_first(0x16), [](SafetyHookContext& regs)
+        {
+            if ((*(uint32_t*)(regs.esi + 0x24) & 0x800000) || GetPool(regs.esi) == &objects)
+                QueueChange(regs.esi, true);
+        });
+        static auto WorldRemoveHook = safetyhook::create_mid(remove.get_first(), [](SafetyHookContext& regs)
+        {
+            QueueChange(regs.esi, false);
+        });
+        static auto CreateDrawableHook = safetyhook::create_mid(create.get_first(0x21), [](SafetyHookContext& regs)
+        {
+            QueueChange(regs.esi, true);
+        });
+
+        // CEntity::ProcessLightsForEntity receives the entity in ECX and its fade at [ESP+4].
+        static auto ProcessLightsHook = safetyhook::create_mid(EntityLights::CEntity__ProcessLightsForEntity, [](SafetyHookContext& regs)
+        {
+            if (!EntityLights::gatheringShadows)
+            {
+                currentEntity = regs.ecx;
+                NoteProcessed(regs.ecx, *(float*)(regs.esp + 4));
+            }
+        });
+
+        // Submit skipped fixtures in CVisualEffects::UpdateAfterPreRender before Coronas::Push
+        // publishes and clears the list, so their coronas do not carry into the next frame.
+        static auto BeforeCoronaPushHook = safetyhook::create_mid(beforePush.get_first(17), [](SafetyHookContext&)
+        {
+            ProcessSkipped();
+            ResolveLinkedLights();
+        });
+
+        // A partial installation can leave the queue growing without a consumer.
+        if (!WorldAddHook || !WorldRemoveHook || !CreateDrawableHook || !ProcessLightsHook || !BeforeCoronaPushHook)
+        {
+            WorldAddHook = {};
+            WorldRemoveHook = {};
+            CreateDrawableHook = {};
+            ProcessLightsHook = {};
+            BeforeCoronaPushHook = {};
+            return;
+        }
+
+        CRenderPhaseDeferredLighting_LightsToScreen::OnAfterCopyLight() += CollectLinkedLight;
     }
 }
 
 namespace OffscreenVehicleLights
 {
-    bool (__thiscall* CVehicle__GetVehicleLightsStatus)(uintptr_t) = nullptr;
+    uint8_t (__thiscall* CVehicle__GetVehicleLightsStatus)(uintptr_t) = nullptr;
 
     bool ShouldProcess(uintptr_t vehicle)
     {
@@ -771,10 +1432,19 @@ namespace OffscreenVehicleLights
         if (!matrix || !render || !*(uintptr_t*)(render + 4) || !EntityLights::ModelInfo(vehicle))
             return false;
 
-        // Keep nearby traffic's light state current. Between 20 and 50 metres only process active
-        // sources. DoVehicleLights still applies damage, distance fades and individual light culling.
+        // The front of a bus or truck can still be within 50 m after its origin leaves the search.
         auto position = (const float*)(matrix + 0x30);
-        if (!FixtureLights::IsNear(position, 50.0f) || (void*)vehicle == FindPlayerVehicle(0))
+        if (!FixtureLights::IsNear(position, 50.0f))
+        {
+            alignas(16) float centre[4];
+            auto radius = FixtureLights::GetBoundCentreAndRadius(vehicle, centre);
+            if (radius <= 0.0f || !std::isfinite(radius) || !FixtureLights::IsNear(centre, 50.0f + radius))
+                return false;
+        }
+
+        // Keep traffic's light state current within 20 m. Farther away, only update active sources.
+        // CVehicle::DoVehicleLights still handles damage, distance fades and individual light culling.
+        if ((void*)vehicle == FindPlayerVehicle(0))
             return false;
         if (FixtureLights::IsNear(position, 20.0f))
             return true;
@@ -1927,6 +2597,8 @@ public:
                 }
             }
 
+            ConsolePreRender::Init();
+
             // Keep the lights of fixtures just out of view
             {
                 using namespace FixtureLights;
@@ -1955,27 +2627,14 @@ public:
                     if (distanceSq <= LightRange * LightRange || (flags & 0x80000C0) || EntityLights::gatheringShadows)
                         return;
                     auto entity = EntityLights::legacy ? regs.edi : regs.esi;
-                    auto type = (*(uint32_t*)(entity + 0x28) >> 6) & 0xF;
-                    if (type != 1 && type != 4 && type != 5) // Buildings, objects and dummies
+                    if (!GetPool(entity))
                         return;
                     auto model = EntityLights::ModelInfo(entity);
-                    if (model && HasNearbyLight(entity, model, EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model), 0.0f))
+                    if (model && CheckLights(entity, model, EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model)))
                         regs.eip = afterDistance;
                 });
 
-                static auto ProcessLightsHook = safetyhook::create_mid(processLights, [](SafetyHookContext& regs)
-                {
-                    if (!EntityLights::gatheringShadows)
-                        FixtureLights::NoteProcessed(regs.ecx);
-                });
-
-                // CVisualEffects::UpdateAfterPreRender: submit skipped fixtures before Coronas::Push publishes
-                // and clears the list, so their coronas do not carry into the next frame.
-                auto beforePush = hook::pattern("84 C0 74 0D F3 0F 10 05 ? ? ? ? F3 0F 11 04 24 E8 ? ? ? ? 83 3D");
-                static auto BeforeCoronaPushHook = safetyhook::create_mid(beforePush.get_first(17), [](SafetyHookContext&)
-                {
-                    FixtureLights::ProcessSkipped();
-                });
+                FixtureLights::Init();
             }
 
             // CVehicle::DoVehicleLights tests the vehicle body before it even builds the beams. A car
