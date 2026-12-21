@@ -238,7 +238,7 @@ public:
                 injector::MakeJMP(pattern.get_first(4), sub_855640, true); // + jmp
 
                 // The swap chain's present, after the scene has ended
-                pattern = hook::pattern("A1 ? ? ? ? 6A 01 8B 08 6A 00 6A 00 6A 00 6A 00 50 FF 51 0C 3D 1C 02 76 88");
+                pattern = hook::pattern("A1 ? ? ? ? 6A 01 8B 08 6A 00 6A 00 6A 00 6A 00 50 FF 51 0C 3D 1C 02 76 88 75");
                 if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
                 {
                     bLimitBeforePresent = true;

@@ -350,15 +350,13 @@ public:
                     });
 
                     pattern = hook::pattern(bCE ? "68 ? ? ? ? FF 50 ? A3 ? ? ? ? 5F" : "68 ? ? ? ? FF D2 A3 ? ? ? ? 5F 5E 5B");
+                    pCascadeAtlas = *pattern.get_first<rage::grcRenderTargetPC**>(bCE ? 9 : 8); // where the result goes
                     static auto changeAtlasFormatHook = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)
                     {
                         // CreateRenderTarget arguments: 3, width, height, 32, desc
                         auto atlasTexDesc = *(rage::grcRenderTargetDesc**)(regs.esp + 0x10);
                         atlasTexDesc->mFormat = rage::GRCFMT_D24S8;
                     });
-
-                    pattern = find_pattern("A3 ? ? ? ? 5F 5E 5B 83 C4");
-                    pCascadeAtlas = *pattern.get_first<rage::grcRenderTargetPC**>(1);
 
                     // The atlas is the depth target of the cascade pass
                     pattern = hook::pattern(bCE ? "FF 35 ? ? ? ? 8B C8 FF 35 ? ? ? ? 6A ? E8 ? ? ? ? EB ? 33 C0 50 E8 ? ? ? ? 68" : "8B 15 ? ? ? ? 8B 0D ? ? ? ? 53 52 51 53 8B C8 E8 ? ? ? ? EB ? 33 C0 8B C8 E8 ? ? ? ? 68 ? ? ? ? E8 ? ? ? ? 8B 97 38 09 00 00");
