@@ -304,6 +304,11 @@
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
     },
     {
+      "id": "MISC.FallingCamera", "type": "bool", "default": 1,
+      "label": "@MISC.FallingCamera", "description": "@MISC.FallingCamera.description",
+      "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
+    },
+    {
       "id": "MISC.TurnIndicators", "type": "bool", "default": 0,
       "label": "@Turn Indicators", "description": "@MISC.TurnIndicators.description",
       "page": "controls", "group": "@group.gameplay", "control": [ "switch", "cycler" ]
