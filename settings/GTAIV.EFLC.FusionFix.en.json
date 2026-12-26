@@ -162,6 +162,8 @@
   "MISC.CameraTurnSpeedKBInCar.description": "Speed of the vehicle camera turning back, in steps.",
   "MISC.CameraTurnSpeedPadInCar.description": "Speed of the vehicle camera turning back, in steps.",
   "MISC.CenteredFootCam.description": "The camera on foot is centered behind the player.",
+  "MISC.LookBehindCameraTilt": "Look Behind Camera Tilt",
+  "MISC.LookBehindCameraTilt.description": "The camera tilts slightly when you look behind in a car or on a bike.",
   "MISC.LadderCameraTilt.description": "The camera tilts down while the player climbs a ladder.",
   "MISC.CenteredVehCam.description": "The vehicle camera is centered behind the vehicle.",
   "MISC.ConsoleAutoExposure.description": "Exposure adapts to light like on the consoles.",

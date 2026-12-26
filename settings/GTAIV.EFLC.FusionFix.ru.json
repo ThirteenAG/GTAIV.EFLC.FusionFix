@@ -162,6 +162,8 @@
   "MISC.CameraTurnSpeedKBInCar.description": "Скорость возврата камеры транспорта назад, в шагах.",
   "MISC.CameraTurnSpeedPadInCar.description": "Скорость возврата камеры транспорта назад, в шагах.",
   "MISC.CenteredFootCam.description": "Камера пешком расположена по центру за игроком.",
+  "MISC.LookBehindCameraTilt": "Наклон камеры при взгляде назад",
+  "MISC.LookBehindCameraTilt.description": "При взгляде назад в машине или на мотоцикле камера слегка наклоняется.",
   "MISC.LadderCameraTilt.description": "Камера наклоняется вниз, когда игрок лезет по лестнице.",
   "MISC.CenteredVehCam.description": "Камера транспорта расположена по центру за транспортом.",
   "MISC.ConsoleAutoExposure.description": "Экспозиция подстраивается под освещение, как на консолях.",

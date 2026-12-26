@@ -1217,6 +1217,30 @@ public:
 
             LadderTopMount::Init();
 
+            // Look Behind Camera Tilt
+            {
+                auto pattern = hook::pattern("75 08 F3 0F 11 96 90 01 00 00 F3 0F 5C D0 F3 0F 10 44 24 18");
+                static const bool legacy = pattern.empty();
+                if (legacy)
+                    pattern = hook::pattern("75 08 F3 0F 11 86 90 01 00 00 F3 0F 5C 44 24 20 0F 28 C8");
+
+                if (pattern.size() == 1)
+                {
+                    static auto CCamFollowVehicle__ProcessLookBehindHook = safetyhook::create_mid(pattern.get_first(legacy ? 0x10 : 0x0E), [](SafetyHookContext& regs)
+                    {
+                        static auto LookBehindCameraTilt = FusionFixSettings.GetRef("PREF_LOOKBEHINDCAMERATILT");
+                        if (LookBehindCameraTilt->get() || *(uint32_t*)(regs.esi + 0x130) != 0) // First frame only
+                            return;
+
+                        auto vehicle = *(uintptr_t*)(regs.ebp + 0x10);
+                        auto type = *(uint32_t*)(vehicle + (legacy ? 0x1354 : 0x1304));
+                        // Keep the zoom-specific pitch as the target before applying the camera limits.
+                        if (type == VEHICLETYPE_AUTOMOBILE || type == VEHICLETYPE_BIKE)
+                            (legacy ? regs.xmm0 : regs.xmm2).f32[0] = *(float*)(regs.esi + 0x190);
+                    });
+                }
+            }
+
             // Camera centering delay/turn speed
             {
                 CameraAutoCenter::Init();

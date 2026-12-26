@@ -162,6 +162,8 @@
   "MISC.CameraTurnSpeedKBInCar.description": "乗り物のカメラが後方に戻る速度です（段階）。",
   "MISC.CameraTurnSpeedPadInCar.description": "乗り物のカメラが後方に戻る速度です（段階）。",
   "MISC.CenteredFootCam.description": "徒歩時のカメラがプレイヤーの真後ろに位置します。",
+  "MISC.LookBehindCameraTilt": "後方確認時のカメラの傾き",
+  "MISC.LookBehindCameraTilt.description": "車やバイクで後方を確認するときにカメラが少し傾きます。",
   "MISC.LadderCameraTilt.description": "はしごを登っている間、カメラが下に傾きます。",
   "MISC.CenteredVehCam.description": "乗り物のカメラが車両の真後ろに位置します。",
   "MISC.ConsoleAutoExposure.description": "コンソール版のように露出が明るさに合わせて変化します。",
