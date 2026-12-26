@@ -143,6 +143,8 @@
   "MAIN.SkipIntro.description": "Пропускает логотипы и юридический экран при запуске игры.",
   "MAIN.SkipMenu.description": "При запуске игры загружает последнее сохранение вместо главного меню.",
   "MISC.ActionCamera.description": "Кинематографичная камера при перелезании через заборы и угоне машин.",
+  "MISC.FallingCamera": "Камера при падении",
+  "MISC.FallingCamera.description": "Кинематографичная камера при падении с большой высоты.",
   "MISC.AltDialogue.description": "Альтернативные реплики, вырезанные из игры.",
   "MISC.AlwaysDisplayHealthOnReticle": "Всегда показывать здоровье на прицеле",
   "MISC.AlwaysDisplayHealthOnReticle.description": "Показывает здоровье людей на прицеле при игре на клавиатуре и мыши.",

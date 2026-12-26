@@ -143,6 +143,8 @@
   "MAIN.SkipIntro.description": "Omite los logotipos y la pantalla legal al iniciar el juego.",
   "MAIN.SkipMenu.description": "Carga la última partida guardada al iniciar el juego en lugar de mostrar el menú principal.",
   "MISC.ActionCamera.description": "La cámara cinemática al trepar vallas y robar coches.",
+  "MISC.FallingCamera": "Cámara de caída",
+  "MISC.FallingCamera.description": "La cámara cinematográfica al caer desde gran altura.",
   "MISC.AltDialogue.description": "Líneas de diálogo alternativas eliminadas del juego.",
   "MISC.AlwaysDisplayHealthOnReticle": "Mostrar siempre la salud en la mira",
   "MISC.AlwaysDisplayHealthOnReticle.description": "Muestra la salud de las personas en la mira con teclado y ratón.",

@@ -143,6 +143,8 @@
   "MAIN.SkipIntro.description": "ゲーム起動時のロゴと法的表示をスキップします。",
   "MAIN.SkipMenu.description": "ゲーム起動時にメインメニューを表示せず、最後のセーブデータを読み込みます。",
   "MISC.ActionCamera.description": "フェンスを乗り越えるときや車を強奪するときのシネマティックカメラです。",
+  "MISC.FallingCamera": "落下時のカメラ",
+  "MISC.FallingCamera.description": "高所から落下するときのシネマティックカメラです。",
   "MISC.AltDialogue.description": "ゲームからカットされた代替台詞です。",
   "MISC.AlwaysDisplayHealthOnReticle": "照準に常に体力を表示",
   "MISC.AlwaysDisplayHealthOnReticle.description": "キーボードとマウスでも照準に人物の体力を表示します。",
