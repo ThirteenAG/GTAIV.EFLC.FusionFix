@@ -328,6 +328,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Restored timecycles from consoles with improved auto exposure and restored missing moon in certain weather
 - Fixed glass shards lacking colors
 - Fixed particles flickering in some situations
+- Fixed animated particle textures slowing down when their authored animation rate exceeds the frame rate
 - Restored particle file from console and fixed some broken particles
 - Restored environment reflection intensity from consoles
 - Added an option to restore the more reflective cars from consoles

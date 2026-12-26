@@ -10,6 +10,56 @@ import comvars;
 import natives;
 import settings;
 
+namespace SpriteTextureAnimation
+{
+    bool bLegacy = false;
+    uintptr_t pFrameTransition = 0;
+
+    void CatchUp(SafetyHookContext& regs)
+    {
+        auto rule = bLegacy ? regs.esi : regs.edi;
+        auto buffer = bLegacy ? regs.ebx : regs.esi;
+        if (!(*reinterpret_cast<uint32_t*>(rule + 0x11C) & (1u << 12)))
+            return;
+
+        auto phase = *reinterpret_cast<float*>(buffer + 0x54);
+        // Bound extra work and reject NaN/infinity or phases too large for subtraction to progress.
+        // Abnormal backlogs retain the native one-step behavior; authored rates are unchanged.
+        if (!(phase >= 1.0f && phase <= 1024.0f))
+            return;
+
+        auto& frameRegister = bLegacy ? regs.edx : regs.ecx;
+        frameRegister = (frameRegister & ~0xFFu) | *reinterpret_cast<uint8_t*>(buffer + 0x5D);
+        regs.eip = pFrameTransition;
+    }
+
+    void Install()
+    {
+        auto ce = hook::pattern("F3 0F 11 46 54 80 7C 24 2F 00 8D 4E 10 74 32 F3 0F 59 E7");
+        auto legacy = hook::pattern("F3 0F 11 43 54 80 7C 24 13 00 8D 7B 10 74 32 F3 0F 59 CC");
+        if (!((ce.size() == 1 && legacy.empty()) || (ce.empty() && legacy.size() == 1)))
+            return;
+
+        bLegacy = ce.empty();
+        auto continuation = (bLegacy ? legacy : ce).get_first<uint8_t>(5);
+        auto phaseTest = hook::pattern(bLegacy
+            ? "F3 0F 11 43 54 0F 82 ? ? ? ? 8B 86 1C 01 00 00 8B C8 C1 E9 0D"
+            : "F3 0F 11 56 54 0F 82 ? ? ? ? 8B 97 1C 01 00 00 8B C2 C1 E8 0D");
+        if (phaseTest.size() != 1)
+            return;
+
+        auto transition = phaseTest.get_first<uint8_t>(11);
+        if (transition + *reinterpret_cast<int32_t*>(transition - 4) != continuation)
+            return;
+
+        // rage::ptxSprite::UpdateParallel: repeat only its frame transition after committing A/B and phase.
+        // Native random selection, wrap/hold-last and fractional blending stay intact; rate/age/motion run once.
+        pFrameTransition = reinterpret_cast<uintptr_t>(transition);
+        static auto rage__ptxSprite__UpdateParallel_Hook = safetyhook::create_mid(continuation, CatchUp);
+        // On completion, the default trampoline executes the CMP used by the following physics branch.
+    }
+}
+
 namespace CPhysics
 {
     // Original function, for reference
@@ -877,6 +927,8 @@ public:
                     regs.ecx = std::max((int)((float)regs.ecx / f), 1);
                 });
             }
+
+            SpriteTextureAnimation::Install();
 
             // Fix NPC pathfinding
             {
