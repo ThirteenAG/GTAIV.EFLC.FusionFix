@@ -50,22 +50,20 @@ public:
             pattern = find_pattern("55 8B EC 83 E4 ? 83 EC ? 56 57 8B F1 E8 ? ? ? ? 84 C0 75", "55 8B EC 83 E4 ? 83 EC ? 56 57 8B F9 E8 ? ? ? ? 84 C0 0F 85 ? ? ? ? E8 ? ? ? ? 8B F0 85 F6 0F 84 ? ? ? ? 8B 8E");
             CIntermezzoEventPlayerJackVehicle::shDetectTrigger = safetyhook::create_inline(pattern.get_first(0), CIntermezzoEventPlayerJackVehicle::DetectTrigger);
 
-            pattern = hook::pattern("55 8B EC 83 E4 F0 83 EC 24 53 56 57 8B F1 E8 ? ? ? ? 84 C0 0F 85 ? ? ? ? E8 ? ? ? ? 8B F8 85 FF 0F 84 ? ? ? ? F6 87 6C 02 00 00 04");
+            // DetectTrigger has already updated ms_timeLastInVehicle. Let the 10-second cooldown reject the shot.
+            pattern = hook::pattern("3D 10 27 00 00 0F 82 ? ? ? ? 8B 47 24 A9 00 00 00 08");
+            static const bool legacy = pattern.empty();
+            if (legacy)
+                pattern = hook::pattern("81 F9 10 27 00 00 0F 82 ? ? ? ? 8B 4F 24 F7 C1 00 00 00 08");
+
             if (pattern.size() == 1)
             {
-                // DetectTrigger has updated ms_timeLastInVehicle. Zero only the elapsed time
-                // for the native 10-second cooldown check (EAX on CE, ECX on older builds).
-                auto trigger = pattern.get_first<uint8_t>();
-                static const bool legacy = std::memcmp(trigger + 0x52, "\x81\xF9\x10\x27\x00\x00\x0F\x82", 8) == 0;
-                if (legacy || std::memcmp(trigger + 0x57, "\x3D\x10\x27\x00\x00\x0F\x82", 7) == 0)
+                static auto CIntermezzoEventFalling__DetectTriggerHook = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)
                 {
-                    static auto CIntermezzoEventFalling__DetectTriggerHook = safetyhook::create_mid(trigger + (legacy ? 0x52 : 0x57), [](SafetyHookContext& regs)
-                    {
-                        static auto FallingCamera = FusionFixSettings.GetRef("PREF_FALLINGCAMERA");
-                        if (!FallingCamera->get())
-                            (legacy ? regs.ecx : regs.eax) = 0;
-                    });
-                }
+                    static auto FallingCamera = FusionFixSettings.GetRef("PREF_FALLINGCAMERA");
+                    if (!FallingCamera->get())
+                        (legacy ? regs.ecx : regs.eax) = 0; // Elapsed time since leaving the vehicle
+                });
             }
 
             // Skip CCamInterface::TriggerStuntJump and the slow motion that goes with it
