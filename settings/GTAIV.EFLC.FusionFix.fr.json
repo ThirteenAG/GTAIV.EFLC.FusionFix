@@ -163,7 +163,7 @@
   "MISC.CameraTurnSpeedPadInCar.description": "Vitesse de retour de la caméra du véhicule, par paliers.",
   "MISC.CenteredFootCam.description": "La caméra à pied est centrée derrière le joueur.",
   "MISC.LookBehindCameraTilt": "Inclinaison en vue arrière",
-  "MISC.LookBehindCameraTilt.description": "En voiture ou à moto, la caméra s’incline légèrement quand vous regardez derrière vous. Désactivez cette option pour garder l’angle initial.",
+  "MISC.LookBehindCameraTilt.description": "En voiture ou à moto, la caméra s’incline légèrement quand vous regardez derrière vous.",
   "MISC.LadderCameraTilt.description": "La caméra s'incline vers le bas quand le joueur monte à une échelle.",
   "MISC.CenteredVehCam.description": "La caméra du véhicule est centrée derrière le véhicule.",
   "MISC.ConsoleAutoExposure.description": "L'exposition s'adapte à la lumière comme sur les consoles.",

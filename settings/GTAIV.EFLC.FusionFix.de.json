@@ -163,7 +163,7 @@
   "MISC.CameraTurnSpeedPadInCar.description": "Geschwindigkeit, mit der sich die Fahrzeugkamera zurückdreht, in Stufen.",
   "MISC.CenteredFootCam.description": "Die Kamera zu Fuß ist mittig hinter dem Spieler.",
   "MISC.LookBehindCameraTilt": "Kameraneigung beim Rückblick",
-  "MISC.LookBehindCameraTilt.description": "Im Auto oder auf dem Motorrad neigt sich die Kamera beim Blick nach hinten leicht. Aus behält den ursprünglichen Winkel bei.",
+  "MISC.LookBehindCameraTilt.description": "Im Auto oder auf dem Motorrad neigt sich die Kamera beim Blick nach hinten leicht.",
   "MISC.LadderCameraTilt.description": "Die Kamera neigt sich nach unten, während der Spieler eine Leiter hochklettert.",
   "MISC.CenteredVehCam.description": "Die Fahrzeugkamera ist mittig hinter dem Fahrzeug.",
   "MISC.ConsoleAutoExposure.description": "Die Belichtung passt sich wie auf den Konsolen dem Licht an.",

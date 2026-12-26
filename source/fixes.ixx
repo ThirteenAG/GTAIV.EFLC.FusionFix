@@ -1217,8 +1217,7 @@ public:
 
             LadderTopMount::Init();
 
-            // CCamFollowVehicle::ProcessLookBehind adds the zoom offset on entry, then subtracts it
-            // from the pitch target. Keep the initial pitch as the target before the native limits.
+            // Look Behind Camera Tilt
             {
                 auto pattern = hook::pattern("75 08 F3 0F 11 96 90 01 00 00 F3 0F 5C D0 F3 0F 10 44 24 18");
                 static const bool legacy = pattern.empty();
@@ -1227,16 +1226,17 @@ public:
 
                 if (pattern.size() == 1)
                 {
-                    static auto LookBehindCameraTilt = FusionFixSettings.GetRef("PREF_LOOKBEHINDCAMERATILT");
                     static auto CCamFollowVehicle__ProcessLookBehindHook = safetyhook::create_mid(pattern.get_first(legacy ? 0x10 : 0x0E), [](SafetyHookContext& regs)
                     {
-                        if (LookBehindCameraTilt->get() || *reinterpret_cast<const uint32_t*>(regs.esi + 0x130) != 0)
+                        static auto LookBehindCameraTilt = FusionFixSettings.GetRef("PREF_LOOKBEHINDCAMERATILT");
+                        if (LookBehindCameraTilt->get() || *(uint32_t*)(regs.esi + 0x130) != 0) // First frame only
                             return;
 
-                        const auto vehicle = *reinterpret_cast<const uintptr_t*>(regs.ebp + 0x10);
-                        const auto type = *reinterpret_cast<const uint32_t*>(vehicle + (legacy ? 0x1354 : 0x1304));
+                        auto vehicle = *(uintptr_t*)(regs.ebp + 0x10);
+                        auto type = *(uint32_t*)(vehicle + (legacy ? 0x1354 : 0x1304));
+                        // Keep the zoom-specific pitch as the target before applying the camera limits.
                         if (type == VEHICLETYPE_AUTOMOBILE || type == VEHICLETYPE_BIKE)
-                            (legacy ? regs.xmm0 : regs.xmm2).f32[0] = *reinterpret_cast<const float*>(regs.esi + 0x190);
+                            (legacy ? regs.xmm0 : regs.xmm2).f32[0] = *(float*)(regs.esi + 0x190);
                     });
                 }
             }

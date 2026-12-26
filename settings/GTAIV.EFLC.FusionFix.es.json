@@ -163,7 +163,7 @@
   "MISC.CameraTurnSpeedPadInCar.description": "Velocidad a la que la cámara del vehículo vuelve atrás, en pasos.",
   "MISC.CenteredFootCam.description": "La cámara a pie se centra detrás del jugador.",
   "MISC.LookBehindCameraTilt": "Inclinación al mirar atrás",
-  "MISC.LookBehindCameraTilt.description": "La cámara se inclina ligeramente al mirar atrás en coche o en moto. Desactiva esta opción para mantener el ángulo inicial.",
+  "MISC.LookBehindCameraTilt.description": "La cámara se inclina ligeramente al mirar atrás en coche o en moto.",
   "MISC.LadderCameraTilt.description": "La cámara se inclina hacia abajo mientras el jugador sube una escalera.",
   "MISC.CenteredVehCam.description": "La cámara del vehículo se centra detrás del vehículo.",
   "MISC.ConsoleAutoExposure.description": "La exposición se adapta a la luz como en las consolas.",
