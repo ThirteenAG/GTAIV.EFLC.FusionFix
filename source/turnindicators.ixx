@@ -364,6 +364,13 @@ public:
                 auto pVehicleStruct = FindPlayerVehicle(0);
                 bool player_fully_in_vehicle = (PlayerCar != 0 && pVehicleStruct != nullptr);
 
+                // A release in a different vehicle must never complete the previous tap.
+                if (!ti->get() || !player_fully_in_vehicle || PlayerCar != last_player_car)
+                {
+                    prev_lb_pressed = prev_rb_pressed = false;
+                    lb_press_time = rb_press_time = 0.0f;
+                }
+
                 // If player is in a vehicle, add/update it in our queue
                 if (PlayerCar != 0)
                 {
@@ -407,9 +414,17 @@ public:
                     bool is_player_vehicle = (veh == PlayerCar);
                     bool player_in_vehicle = is_player_vehicle && player_fully_in_vehicle;
 
-                    // Skip processing if feature is disabled and no active blinkers
-                    if (!ti->get() && state.current_blinker == 0)
+                    if (!ti->get() || !player_in_vehicle)
                     {
+                        if (state.current_blinker || state.blinkers_active)
+                            Natives::SetVehIndicatorlights(veh, false);
+                        if (state.manual_hazard && state.crash_state == VehicleState::NO_CRASH)
+                            Natives::SetVehHazardlights(veh, false);
+
+                        // Crash hazards have their own exit/re-entry lifecycle.
+                        const auto crash = state.crash_state;
+                        state = VehicleState{};
+                        state.crash_state = crash;
                         continue;
                     }
 
@@ -669,63 +684,6 @@ public:
                             state.pending_blinker = 0;
                             state.should_stop_blinking = false;
                             state.final_blink_timer = 0.0f;
-                        }
-                    }
-                    else
-                    {
-                        // Vehicle is not occupied by player - continue processing blinkers
-                        if (state.current_blinker != 0)
-                        {
-                            // Continue blinking process
-                            if (state.blinkers_active && !state.should_stop_blinking)
-                            {
-                                state.blink_timer += 1000.0f * Natives::Timestep();
-                                if (state.blink_timer >= BLINK_INTERVAL)
-                                {
-                                    state.blink_state = !state.blink_state;
-                                    state.blink_timer = 0.0f;
-                                    if (state.blink_state)
-                                    {
-                                        Natives::SetVehIndicatorlights(veh, true);
-                                    }
-                                    else
-                                    {
-                                        Natives::SetVehIndicatorlights(veh, false);
-                                    }
-                                }
-                            }
-                            else if (state.should_stop_blinking && state.blinkers_active)
-                            {
-                                state.final_blink_timer += 1000.0f * Natives::Timestep();
-                                if (state.blink_state)
-                                {
-                                    state.blink_timer += 1000.0f * Natives::Timestep();
-                                    if (state.blink_timer >= BLINK_INTERVAL)
-                                    {
-                                        Natives::SetVehIndicatorlights(veh, false);
-                                        state.current_blinker = 0;
-                                        state.blinkers_active = false;
-                                        state.should_stop_blinking = false;
-                                        state.blink_state = false;
-                                    }
-                                }
-                                else
-                                {
-                                    state.current_blinker = 0;
-                                    state.blinkers_active = false;
-                                    state.should_stop_blinking = false;
-                                    state.blink_state = false;
-                                }
-                                // Safety timeout
-                                if (state.final_blink_timer >= BLINK_INTERVAL * 2)
-                                {
-                                    Natives::SetVehIndicatorlights(veh, false);
-                                    state.current_blinker = 0;
-                                    state.blinkers_active = false;
-                                    state.should_stop_blinking = false;
-                                    state.blink_state = false;
-                                }
-                            }
                         }
                     }
                 }
