@@ -4,6 +4,7 @@ module;
 #include <array>
 #include <fstream>
 #include <regex>
+#include <charconv>
 
 export module limits;
 
@@ -401,13 +402,31 @@ namespace EngineWaveSlots
         std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
         uint32_t bytes = 0;
-        static const std::regex slotPattern(R"re(<Slot>[\s\S]*?<Name[^>]*>([^<]*)</Name>[\s\S]*?<Size value="(\d+)")re");
+        // A missing field must never borrow the next slot's name or size.
+        for (size_t pos = 0; (pos = text.find("<!--", pos)) != std::string::npos;)
+        {
+            auto end = text.find("-->", pos + 4);
+            if (end == std::string::npos)
+                break;
+            text.erase(pos, end + 3 - pos);
+        }
+        static const std::regex slotPattern(R"(<Slot\s*>([\s\S]*?)</Slot\s*>)");
+        static const std::regex namePattern(R"(<Name\b[^>]*>\s*([^<]*?)\s*</Name\s*>)");
+        static const std::regex sizePattern(R"(<Size\b[^>]*?\svalue\s*=\s*["'](\d+)["'])");
         for (auto it = std::sregex_iterator(text.begin(), text.end(), slotPattern); it != std::sregex_iterator(); ++it)
         {
-            auto name = (*it)[1].str();
+            const auto slot = (*it)[1].str();
+            std::smatch nameMatch, sizeMatch;
+            if (!std::regex_search(slot, nameMatch, namePattern) || !std::regex_search(slot, sizeMatch, sizePattern))
+                continue;
+            auto name = nameMatch[1].str();
             if (name == "TEST")
                 continue;
-            bytes += SlotBytes(static_cast<uint32_t>(std::stoul((*it)[2].str())));
+            const auto value = sizeMatch[1].str();
+            uint32_t size = 0;
+            if (std::from_chars(value.data(), value.data() + value.size(), size).ec != std::errc{})
+                continue;
+            bytes += SlotBytes(size);
             int32_t n = 0;
             if (sscanf_s(name.c_str(), "STREAM_ENGINE_%d", &n) == 1 && n >= 1 && n <= (int32_t)MaxEngineSlots)
                 present[n] = true;
