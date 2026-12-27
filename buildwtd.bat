@@ -1,20 +1,17 @@
 @echo off
-setlocal EnableDelayedExpansion
-set src=%cd%\textures\
-set dst=%cd%\data\update\
+setlocal
+call :build ""
+exit /b %errorlevel%
 
-cd tools
-cd ResourceBuilder
-for /f "delims=" %%i in ('dir %src% /a:d/s/b') do (
-  set "foldername=%%i"
-  if /I "!foldername:~-4!"==".wtd" (
-    set "string=%%~dpi"
-    set "modified=!string:%src%=%dst%!"
-    if not exist !modified! mkdir !modified!
-    set "string=%%i"
-    set "modified=!string:%src%=%dst%!"
-    fftdc.exe -c_wtd_v8 !modified! -f %%i
-  )
+:build
+for /d %%D in ("textures\%~1*") do (
+    if /i "%%~xD"==".wtd" (
+        if not exist "data\update\%~1." mkdir "data\update\%~1." || exit /b 1
+        rem fftdc accepts ANSI paths. Keep the repository path out of its arguments.
+        tools\ResourceBuilder\fftdc.exe -c_wtd_v8 ".\data\update\%~1%%~nxD" -f ".\%%D" || exit /b 1
+        if not exist "data\update\%~1%%~nxD" exit /b 1
+    ) else (
+        call :build "%~1%%~nxD\" || exit /b 1
+    )
 )
-cd ..
-cd ..
+exit /b 0

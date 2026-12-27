@@ -81,7 +81,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 #### Display
 
 - **FOV**, adjusts in-game field of view
-- **Language**, switch languages in-game like in previous versions
+- **Language**, switch languages in-game like in previous versions, including Japanese in all three games of the Complete Edition
 - **Definition**, toggle the old fuzzy look from consoles
 - **Console Gamma**, restores contrasted look from consoles
 - **Console Auto Exposure**, restores the stronger auto exposure / eye adaptation effect from consoles
@@ -143,6 +143,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Stunt Jump Camera**, can be disabled to skip the cinematic camera and slow motion during unique stunt jumps
 - **Fence Climb & Car Jack Camera**, can be disabled to skip the cinematic camera when climbing fences and stealing cars
 - **Falling Camera**, can be disabled to skip the cinematic view when falling from a great height
+- **Look Behind Camera Tilt**, can be disabled to keep the initial camera angle when looking behind in cars and on bikes
 - **Ladder Camera Tilt**, can be disabled to keep the camera from tilting down while climbing ladders
 - **Guided Ladder Camera**, the camera follows the player's height on ladders, limits how far it orbits sideways and keeps the player framed around obstructions
 - **Automatic Camera Centering**, can be disabled to stop the controller camera from leveling itself on foot and turning behind vehicles
@@ -330,6 +331,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Restored timecycles from consoles with improved auto exposure and restored missing moon in certain weather
 - Fixed glass shards lacking colors
 - Fixed particles flickering in some situations
+- Fixed particle animations slowing down at low frame rates
 - Restored particle file from console and fixed some broken particles
 - Restored environment reflection intensity from consoles
 - Added an option to restore the more reflective cars from consoles
@@ -342,7 +344,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Significantly reduced pop-in on higher graphics settings
 - Restored functionality of some rain parameters from visualsettings.dat
 - Fixed black rain droplets and missing refraction
-- Restored console rain density
+- Restored Xbox 360 rain lighting and density
 - Sped up menu and pause transitions
 - Pressed radar zoom out button now will make it stay zoomed out for a few seconds
 - Fixed date won't advance after dying, being busted or respraying at certain time
@@ -483,6 +485,8 @@ GTAIV_DIR=C:\Program Files (x86)\Steam\steamapps\common\Grand Theft Auto IV\GTAI
 ```
 
 The build then copies the built `GTAIV.EFLC.FusionFix.asi` into the `plugins` folder of that game folder, replacing the plugin that is already installed there, and debugging launches `GTAIV.exe` from there. The `.env` file is ignored by git. Without it, nothing is copied.
+
+To rebuild the text, texture dictionaries and archives in `data`, run `buildgxt.bat`, `buildwtd.bat` and `buildimg.bat` from the repository root.
 
 # Reporting more issues
 
