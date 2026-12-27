@@ -71,13 +71,13 @@ float3 SampleHistory(float2 uv)
     return max(color / weight, 0.0);
 }
 
-float4 Resolve(float2 uv : TEXCOORD0) : COLOR0
+float4 ResolveHistory(float2 uv, bool linearHistory)
 {
     float3 current = max(tex2D(Scene, uv).rgb, 0.0);
     float2 velocity = ScreenMotion(uv);
     float2 historyUV = uv - velocity;
     if (Temporal.w == 0.0 || any(historyUV < 0.0) || any(historyUV > 1.0))
-        return float4(current, 1.0);
+        return float4(linearHistory ? current * current : current, 1.0);
     float3 mean = 0.0;
     float3 square = 0.0;
     [unroll] for (int y = -1; y <= 1; ++y)
@@ -91,12 +91,34 @@ float4 Resolve(float2 uv : TEXCOORD0) : COLOR0
     }
     mean /= 9.0;
     float3 sigma = sqrt(max(square / 9.0 - mean * mean, 0.0)) * Temporal.z;
-    float3 history = ToYCoCg(SampleHistory(historyUV));
+    // Filter history in linear light, but keep variance clipping in the game's original color space.
+    float3 sampleRGB = SampleHistory(historyUV);
+    float3 history = ToYCoCg(linearHistory ? sqrt(sampleRGB) : sampleRGB);
     float3 offset = history - mean;
     float3 extent = abs(offset) / max(sigma, 0.0001);
     history = mean + offset / max(1.0, max(extent.x, max(extent.y, extent.z)));
     float weight = lerp(Temporal.x, Temporal.y, saturate(length(velocity / Pixel.xy) * Camera.z));
+    if (linearHistory)
+    {
+        float3 clipped = max(FromYCoCg(history), 0.0);
+        return float4(lerp(clipped * clipped, current * current, weight), 1.0);
+    }
     return float4(max(FromYCoCg(lerp(history, ToYCoCg(current), weight)), 0.0), 1.0);
+}
+
+float4 Resolve(float2 uv : TEXCOORD0) : COLOR0
+{
+    return ResolveHistory(uv, false);
+}
+
+float4 ResolveLinear(float2 uv : TEXCOORD0) : COLOR0
+{
+    return ResolveHistory(uv, true);
+}
+
+float4 CopyLinear(float2 uv : TEXCOORD0) : COLOR0
+{
+    return float4(sqrt(max(tex2D(Scene, uv).rgb, 0.0)), 1.0);
 }
 
 float4 Copy(float2 uv : TEXCOORD0) : COLOR0

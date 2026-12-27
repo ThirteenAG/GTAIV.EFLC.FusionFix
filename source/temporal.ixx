@@ -105,6 +105,8 @@ public:
     static inline Target BridgeColorRT;
     static inline Target BridgeOutputRT;
     static inline IDirect3DPixelShader9* ResolvePS{};
+    static inline IDirect3DPixelShader9* ResolveLinearPS{};
+    static inline IDirect3DPixelShader9* CopyLinearPS{};
     static inline IDirect3DPixelShader9* DepthPS{};
     static inline IDirect3DPixelShader9* CopyPS{};
     static inline IDirect3DPixelShader9* BridgeMotionPS{};
@@ -260,6 +262,8 @@ public:
         load(3002, DepthPS);
         load(3003, CopyPS);
         load(3004, BridgeMotionPS);
+        load(3005, ResolveLinearPS);
+        load(3006, CopyLinearPS);
     }
 
     static void ReleaseResources()
@@ -683,11 +687,12 @@ public:
                 Current.Near, Current.Far, MotionWeight, 0.0f
             };
             device->SetPixelShaderConstantF(0, constants, 3);
-            if (!Draw(device, HistoryRT[next].Surface, ResolvePS))
+            const bool linear = LastMode == Mode::TAA && ResolveLinearPS && CopyLinearPS;
+            if (!Draw(device, HistoryRT[next].Surface, linear ? ResolveLinearPS : ResolvePS))
                 return false;
             Sampler(device, 3, nullptr);
             Sampler(device, 0, HistoryRT[next]->mD3DTexture);
-            if (!Draw(device, output, CopyPS))
+            if (!Draw(device, output, linear ? CopyLinearPS : CopyPS))
                 return false;
             HistoryIndex = next;
             HistoryValid = true;
