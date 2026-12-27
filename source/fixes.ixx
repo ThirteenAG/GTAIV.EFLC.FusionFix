@@ -717,16 +717,10 @@ namespace ConsolePreRender
         fy = camera[1] * 0.005f + 15.0f;
         x = int(fx);
         y = int(fy);
-        // Xenon compares the fractional offsets with 4 and -3, selecting the negative
-        // neighbor on each axis inside the grid. This is distinct from the HD half-cell test.
-        auto dx = fx - x < 4.0f ? -1 : (fx - x > -3.0f ? 1 : 0);
-        auto dy = fy - y < 4.0f ? -1 : (fy - y > -3.0f ? 1 : 0);
-        if (dx)
-            AddToLodPreRenderList(x + dx, y);
-        if (dy)
-            AddToLodPreRenderList(x, y + dy);
-        if (dx && dy)
-            AddToLodPreRenderList(x + dx, y + dy);
+        // Xenon always takes the negative neighbor on each axis, unlike the HD half-cell test.
+        AddToLodPreRenderList(x - 1, y);
+        AddToLodPreRenderList(x, y - 1);
+        AddToLodPreRenderList(x - 1, y - 1);
     }
 
     void Init()
@@ -747,8 +741,6 @@ namespace ConsolePreRender
         auto lod = hook::pattern(legacy
             ? "C1 E2 04 2B D0 8B 45 08 8D 04 50 8B 1C 85 ? ? ? ? 85 DB 8D 04 85"
             : "8D 04 48 8B 3C 85 ? ? ? ? 85 FF 0F 84 ? ? ? ? 8B 37");
-        if (scan.size() != 1 || queue.size() != 1 || sector.size() != 1 || repeat.size() != 1 || lod.size() != 1)
-            return;
         CWorld__GetSector = (decltype(CWorld__GetSector))sector.get_first();
         CRenderer__AddEntityToPreRenderList = (decltype(CRenderer__AddEntityToPreRenderList))queue.get_first();
         ms_aRepeatSectors = *repeat.get_first<PtrList*>(legacy ? 8 : 9);
@@ -917,7 +909,7 @@ namespace FixtureLights
             return bounds && hasLight;
 
         auto drawDistance = *(float*)(entity + 0x50); // Placement override or model draw distance
-        if (!pGameViewport || !std::isfinite(drawDistance) || drawDistance <= LightRange)
+        if (!std::isfinite(drawDistance) || drawDistance <= LightRange)
             return bounds != nullptr;
         if (bounds)
         {
@@ -964,7 +956,7 @@ namespace FixtureLights
             return true;
 
         // Even an unlit LOD can be selected while the detailed model still has full alpha.
-        if (!(flags & 0x20) || *(uint8_t*)(lod + 0x63) != 255 || !CRenderer::ms_canPreRender)
+        if (!(flags & 0x20) || *(uint8_t*)(lod + 0x63) != 255)
             return false;
 
         auto mask = *CRenderer::ms_canPreRender & *(uint32_t*)(entity + 8) & *(uint32_t*)(lod + 8);
@@ -1354,18 +1346,11 @@ namespace FixtureLights
         auto remove = hook::pattern("F7 46 24 00 00 00 08 8B 06");
         auto create = hook::pattern("88 ? 5B 8B CF E8 ? ? ? ? 85 C0 7F 13 F6 47 5B 40 75 0D 6A 12 8B CF E8 ? ? ? ? 85 C0 7E 07 81 4E 24 00 00 80 00");
         auto beforePush = hook::pattern("84 C0 74 0D F3 0F 10 05 ? ? ? ? F3 0F 11 04 24 E8 ? ? ? ? 83 3D");
-        if (add.size() != 1 || remove.size() != 1 || create.size() != 1 || beforePush.size() != 1)
-            return;
 
         // Coronas::Push reads the same scene viewport as CLights::AddSceneLight, even after
         // pre-render has popped the current viewport.
         auto push = (uint8_t*)injector::GetBranchDestination(beforePush.get_first(17)).as_int();
-        if (push)
-        {
-            auto load = push + (EntityLights::legacy ? 0x11 : 0x0F);
-            if (load[0] == 0x8B && load[1] == (EntityLights::legacy ? 0x3D : 0x1D))
-                pGameViewport = *(uintptr_t**)(load + 2);
-        }
+        pGameViewport = *(uintptr_t**)(push + (EntityLights::legacy ? 0x13 : 0x11));
 
         // CWorld::Add (exterior path), CWorld::Remove and CEntity::CreateDrawable all
         // hold the entity in ESI. The drawable can arrive after the entity joins the world.
@@ -1400,17 +1385,6 @@ namespace FixtureLights
             ProcessSkipped();
             ResolveLinkedLights();
         });
-
-        // A partial installation can leave the queue growing without a consumer.
-        if (!WorldAddHook || !WorldRemoveHook || !CreateDrawableHook || !ProcessLightsHook || !BeforeCoronaPushHook)
-        {
-            WorldAddHook = {};
-            WorldRemoveHook = {};
-            CreateDrawableHook = {};
-            ProcessLightsHook = {};
-            BeforeCoronaPushHook = {};
-            return;
-        }
 
         CRenderPhaseDeferredLighting_LightsToScreen::OnAfterCopyLight() += CollectLinkedLight;
     }
