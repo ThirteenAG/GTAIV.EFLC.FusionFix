@@ -136,7 +136,10 @@ public:
 
             auto size = file.tellg();
             if (size > MAX_FILESIZE)
-                continue; // Skip files that are too large
+            {
+                OutputDebugStringW((L"FusionFix: skipping oversized IMG entry " + fileEntry.sourcePath.wstring() + L"\n").c_str());
+                continue;
+            }
 
             file.seekg(0, std::ios::beg);
             std::vector<uint8_t> fileData(static_cast<size_t>(size));
@@ -524,6 +527,16 @@ private:
             return nullptr;
         }
 
+        // Merged entries can also come from an existing archive. Both writers store 16-bit block counts.
+        for (const auto& file : files)
+        {
+            if (file.data.size() > MAX_FILESIZE)
+            {
+                OutputDebugStringA(("FusionFix: cannot rebuild IMG with oversized entry " + file.name + "\n").c_str());
+                return nullptr;
+            }
+        }
+
         // Create mutable copy for position calculation
         std::vector<FileEntry> entries = files;
 
@@ -694,7 +707,11 @@ private:
             if (!file.is_open()) continue;
 
             auto size = file.tellg();
-            if (size > MAX_FILESIZE) continue; // Skip files that are too large
+            if (size > MAX_FILESIZE)
+            {
+                OutputDebugStringW((L"FusionFix: skipping oversized IMG replacement " + entry.path().wstring() + L"\n").c_str());
+                continue;
+            }
 
             file.seekg(0, std::ios::beg);
             std::vector<uint8_t> fileData(static_cast<size_t>(size));
@@ -802,16 +819,7 @@ private:
             imgEntry.position = entry.position;
 
             size_t sizeInBlocks = AlignToBlocks(entry.data.size()) / IMG_BLOCK_SIZE;
-            if (sizeInBlocks <= 0xFFFF)
-            {
-                imgEntry.sizeLow = static_cast<uint16_t>(sizeInBlocks);
-                imgEntry.sizeHigh = 0;
-            }
-            else
-            {
-                imgEntry.sizeLow = 0;
-                imgEntry.sizeHigh = static_cast<uint16_t>(sizeInBlocks);
-            }
+            imgEntry.sizeLow = static_cast<uint16_t>(sizeInBlocks);
 
             strncpy_s(imgEntry.name, sizeof(imgEntry.name), entry.name.c_str(), _TRUNCATE);
 
