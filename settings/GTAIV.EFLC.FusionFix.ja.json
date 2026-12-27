@@ -165,7 +165,7 @@
   "MISC.LadderCameraTilt.description": "はしごを登っている間、カメラが下に傾きます。",
   "MISC.CenteredVehCam.description": "乗り物のカメラが車両の真後ろに位置します。",
   "MISC.ConsoleAimAnimation": "家庭用版の照準アニメーション",
-  "MISC.ConsoleAimAnimation.description": "徒歩でコントローラーを使い、AK-47またはM4で自由照準すると、家庭用版と同様に上半身が少し遅れて回転します。",
+  "MISC.ConsoleAimAnimation.description": "徒歩時にコントローラーで自由照準を使うと、家庭用版と同様に上半身が少し遅れて回転します。",
   "MISC.ConsoleAutoExposure.description": "コンソール版のように露出が明るさに合わせて変化します。",
   "MISC.ConsoleCarReflectionsAndDirt": "コンソール風の車の反射と汚れ",
   "MISC.ConsoleCarReflectionsAndDirt.description": "コンソール版のように車の反射が強くなり、出現時に車が汚れている場合があります。",

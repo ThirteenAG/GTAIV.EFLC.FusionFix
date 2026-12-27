@@ -165,7 +165,7 @@
   "MISC.LadderCameraTilt.description": "La telecamera si inclina verso il basso mentre il giocatore sale una scala.",
   "MISC.CenteredVehCam.description": "La telecamera del veicolo è centrata dietro il veicolo.",
   "MISC.ConsoleAimAnimation": "Animazione di mira da console",
-  "MISC.ConsoleAimAnimation.description": "Quando usi la mira libera a piedi con un controller e un AK-47 o un M4, il busto ruota con un leggero ritardo, come su console.",
+  "MISC.ConsoleAimAnimation.description": "Quando usi la mira libera a piedi con un controller, il busto ruota con un leggero ritardo, come su console.",
   "MISC.ConsoleAutoExposure.description": "L'esposizione si adatta alla luce come sulle console.",
   "MISC.ConsoleCarReflectionsAndDirt": "Riflessi e sporco delle auto delle console",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Riflessi delle auto più intensi, e le auto possono apparire sporche, come sulle console.",

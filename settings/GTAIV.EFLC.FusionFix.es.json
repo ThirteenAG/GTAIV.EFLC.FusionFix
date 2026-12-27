@@ -165,7 +165,7 @@
   "MISC.LadderCameraTilt.description": "La cámara se inclina hacia abajo mientras el jugador sube una escalera.",
   "MISC.CenteredVehCam.description": "La cámara del vehículo se centra detrás del vehículo.",
   "MISC.ConsoleAimAnimation": "Animación de apuntado de consola",
-  "MISC.ConsoleAimAnimation.description": "Al apuntar libremente a pie con un mando y un AK-47 o un M4, el torso gira con un ligero retraso, como en consola.",
+  "MISC.ConsoleAimAnimation.description": "Al apuntar libremente a pie con un mando, el torso gira con un ligero retraso, como en consola.",
   "MISC.ConsoleAutoExposure.description": "La exposición se adapta a la luz como en las consolas.",
   "MISC.ConsoleCarReflectionsAndDirt": "Reflejos y suciedad de coches de consola",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Reflejos más intensos en los coches, que además pueden aparecer sucios, como en las consolas.",
