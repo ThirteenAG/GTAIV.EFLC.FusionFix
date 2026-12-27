@@ -1781,6 +1781,24 @@ public:
                 }
             }
 
+            // Keep the previous camera pitch when starting free aim with the mouse.
+            {
+                auto pattern = hook::pattern("0F 2F 0D ? ? ? ? 0F 86 ? ? ? ? C7 86 18 02 00 00 00 00 00 00");
+                if (!pattern.empty() && pattern.size() == 2)
+                {
+                    auto KeepPitch = [](SafetyHookContext& regs)
+                    {
+                        // CControl + 0x328D keeps the input mode when the mouse stops moving.
+                        constexpr uint32_t FLAG_CF = 1u << 0;
+                        const auto control = CPlayerPed::GetControlFromPlayer(regs.edi);
+                        if (control && *(uint8_t*)(control + 0x328D))
+                            regs.eflags |= FLAG_CF; // Take the JBE past the reset to the horizon.
+                    };
+                    static auto FollowPedPitchHook = safetyhook::create_mid(pattern.get(0).get<void>(7), KeepPitch);
+                    static auto VehiclePitchHook = safetyhook::create_mid(pattern.get(1).get<void>(7), KeepPitch);
+                }
+            }
+
             // Disable the forced camera auto centering when getting to corners in cover
             if (bDisableCameraCenteringInCover)
             {
