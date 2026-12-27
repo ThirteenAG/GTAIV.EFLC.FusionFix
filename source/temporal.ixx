@@ -105,8 +105,7 @@ public:
     static inline Target BridgeColorRT;
     static inline Target BridgeOutputRT;
     static inline IDirect3DPixelShader9* ResolvePS{};
-    static inline IDirect3DPixelShader9* ResolveLinearPS{};
-    static inline IDirect3DPixelShader9* CopyLinearPS{};
+    static inline IDirect3DPixelShader9* CopyHistoryPS{};
     static inline IDirect3DPixelShader9* DepthPS{};
     static inline IDirect3DPixelShader9* CopyPS{};
     static inline IDirect3DPixelShader9* BridgeMotionPS{};
@@ -262,8 +261,7 @@ public:
         load(3002, DepthPS);
         load(3003, CopyPS);
         load(3004, BridgeMotionPS);
-        load(3005, ResolveLinearPS);
-        load(3006, CopyLinearPS);
+        load(3005, CopyHistoryPS);
     }
 
     static void ReleaseResources()
@@ -333,7 +331,7 @@ public:
         }
         device->CreateTexture(BoneTexels, BoneRows, 1, D3DUSAGE_DYNAMIC, D3DFMT_A32B32G32R32F, D3DPOOL_DEFAULT, &BoneTexture, nullptr);
         device->CreateStateBlock(D3DSBT_ALL, &StateBlock);
-        Ready = DepthRT && HistoryRT[0] && HistoryRT[1] && StateBlock && ResolvePS && CopyPS && DepthPS;
+        Ready = DepthRT && HistoryRT[0] && HistoryRT[1] && StateBlock && ResolvePS && CopyPS && CopyHistoryPS && DepthPS;
         Antialiasing::detail::Log("Temporal targets: %ux%u, %s", Width, Height, Ready ? "ready" : "unavailable");
         InstallHooks();
     }
@@ -687,12 +685,11 @@ public:
                 Current.Near, Current.Far, MotionWeight, 0.0f
             };
             device->SetPixelShaderConstantF(0, constants, 3);
-            const bool linear = LastMode == Mode::TAA && ResolveLinearPS && CopyLinearPS;
-            if (!Draw(device, HistoryRT[next].Surface, linear ? ResolveLinearPS : ResolvePS))
+            if (!Draw(device, HistoryRT[next].Surface, ResolvePS))
                 return false;
             Sampler(device, 3, nullptr);
             Sampler(device, 0, HistoryRT[next]->mD3DTexture);
-            if (!Draw(device, output, linear ? CopyLinearPS : CopyPS))
+            if (!Draw(device, output, CopyHistoryPS))
                 return false;
             HistoryIndex = next;
             HistoryValid = true;

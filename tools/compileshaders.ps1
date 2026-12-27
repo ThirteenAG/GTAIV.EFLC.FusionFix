@@ -48,8 +48,7 @@ $shaders = @(
     @{ Src = "source/resources/temporal/Resolve.hlsl"; T = "ps_3_0"; E = "CopyDepth";    Fo = "source/resources/temporal/CopyDepth.pso"    }
     @{ Src = "source/resources/temporal/Resolve.hlsl"; T = "ps_3_0"; E = "Copy";         Fo = "source/resources/temporal/Copy.pso"         }
     @{ Src = "source/resources/temporal/Resolve.hlsl"; T = "ps_3_0"; E = "BridgeMotion"; Fo = "source/resources/temporal/BridgeMotion.pso" }
-    @{ Src = "source/resources/temporal/Resolve.hlsl"; T = "ps_3_0"; E = "ResolveLinear"; Fo = "source/resources/temporal/ResolveLinear.pso" }
-    @{ Src = "source/resources/temporal/Resolve.hlsl"; T = "ps_3_0"; E = "CopyLinear";    Fo = "source/resources/temporal/CopyLinear.pso"    }
+    @{ Src = "source/resources/temporal/Resolve.hlsl"; T = "ps_3_0"; E = "CopyHistory";  Fo = "source/resources/temporal/CopyHistory.pso"  }
 
     # HDR
     @{ Src = "source/resources/hdr/HDR.hlsl"; T = "ps_3_0"; E = "PS_HDROutput";      Fo = "source/resources/hdr/HDROutput.pso"      }
