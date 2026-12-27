@@ -19,17 +19,17 @@ namespace SpriteTextureAnimation
     {
         auto rule = bLegacy ? regs.esi : regs.edi;
         auto buffer = bLegacy ? regs.ebx : regs.esi;
-        if (!(*reinterpret_cast<uint32_t*>(rule + 0x11C) & (1u << 12)))
+        if (!(*(uint32_t*)(rule + 0x11C) & 0x1000)) // Animated texture
             return;
 
-        auto phase = *reinterpret_cast<float*>(buffer + 0x54);
-        // Bound extra work and reject NaN/infinity or phases too large for subtraction to progress.
-        // Abnormal backlogs retain the native one-step behavior; authored rates are unchanged.
+        // Bound catch-up even if subtracting one would no longer change the phase.
+        auto phase = *(float*)(buffer + 0x54);
         if (!(phase >= 1.0f && phase <= 1024.0f))
             return;
 
+        // Repeat only the native frame transition. It expects the new second frame in CL (CE) or DL (legacy).
         auto& frameRegister = bLegacy ? regs.edx : regs.ecx;
-        frameRegister = (frameRegister & ~0xFFu) | *reinterpret_cast<uint8_t*>(buffer + 0x5D);
+        (uint8_t&)frameRegister = *(uint8_t*)(buffer + 0x5D);
         regs.eip = pFrameTransition;
     }
 
@@ -37,7 +37,7 @@ namespace SpriteTextureAnimation
     {
         auto ce = hook::pattern("F3 0F 11 46 54 80 7C 24 2F 00 8D 4E 10 74 32 F3 0F 59 E7");
         auto legacy = hook::pattern("F3 0F 11 43 54 80 7C 24 13 00 8D 7B 10 74 32 F3 0F 59 CC");
-        if (!((ce.size() == 1 && legacy.empty()) || (ce.empty() && legacy.size() == 1)))
+        if (ce.size() + legacy.size() != 1)
             return;
 
         bLegacy = ce.empty();
@@ -48,15 +48,13 @@ namespace SpriteTextureAnimation
         if (phaseTest.size() != 1)
             return;
 
+        // The native JB skips the transition and lands on the physics CMP.
         auto transition = phaseTest.get_first<uint8_t>(11);
-        if (transition + *reinterpret_cast<int32_t*>(transition - 4) != continuation)
+        if (transition + *(int32_t*)(transition - 4) != continuation)
             return;
 
-        // rage::ptxSprite::UpdateParallel: repeat only its frame transition after committing A/B and phase.
-        // Native random selection, wrap/hold-last and fractional blending stay intact; rate/age/motion run once.
-        pFrameTransition = reinterpret_cast<uintptr_t>(transition);
+        pFrameTransition = (uintptr_t)transition;
         static auto rage__ptxSprite__UpdateParallel_Hook = safetyhook::create_mid(continuation, CatchUp);
-        // On completion, the default trampoline executes the CMP used by the following physics branch.
     }
 }
 
@@ -928,6 +926,7 @@ public:
                 });
             }
 
+            // Keep animated particles at their intended speed at low frame rates
             SpriteTextureAnimation::Install();
 
             // Fix NPC pathfinding
