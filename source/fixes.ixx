@@ -1,11 +1,13 @@
 module;
 
 #include <common.hxx>
+#include <cmath>
 
 export module fixes;
 
 import common;
 import comvars;
+import cutscenecam;
 import natives;
 import settings;
 import shaders;
@@ -24,14 +26,63 @@ namespace CTaskComplexGangDriveby
 
 namespace CCamGame
 {
+    uint32_t customFOVFrame = UINT32_MAX;
     SafetyHookInline shPostProcessHeightBasedFOV = {};
     void __fastcall PostProcessHeightBasedFOV(int _this, void* edx)
     {
         shPostProcessHeightBasedFOV.unsafe_fastcall<void>(_this, edx);
 
         static auto FieldOfView = FusionFixSettings.GetRef("PREF_CUSTOMFOV");
+        auto step = FieldOfView->get();
+        *(float*)(_this + 0x60) += step * 5.0f;
+        // CHudNY::Update can run before CCamSys::Update.
+        customFOVFrame = step ? *CTimer::m_frameCount : UINT32_MAX;
+    }
+}
 
-        *(float*)(_this + 0x60) += FieldOfView->get() * 5.0f;
+namespace CTaskSimplePlayerDriveby
+{
+    bool (__cdecl* GetVehicleAimOffset)(uintptr_t camera, float* x, float* y);
+    uintptr_t (__thiscall* CCam__ReverseFindCam)(uintptr_t camera, int type, int index);
+
+    bool __cdecl GetVehicleAimOffsetForHUD(uintptr_t camera, float* x, float* y)
+    {
+        auto manager = CutsceneCuts::cameraManager;
+        if (camera || !manager || CCamGame::customFOVFrame != *CTimer::m_frameCount)
+            return GetVehicleAimOffset(camera, x, y);
+
+        // The same CCamFollowVehicle as CCamInterface::GetAimingVectorFree.
+        auto game = manager[3];
+        auto follow = game ? CCam__ReverseFindCam(game, 2, 0) : 0;
+        if (!follow || !GetVehicleAimOffset(follow, x, y))
+            return false;
+
+        auto finalCam = manager[1];
+        if (!finalCam || CutsceneCuts::FinalLeaf() != follow)
+            return true;
+
+        // Reproject the offset around screen center only if the widened FOV reached CCamFinal.
+        auto aimFOV = *(float*)(follow + 0x60);
+        auto viewFOV = *(float*)(finalCam + 0x60);
+        if (viewFOV == *(float*)(game + 0x60) && aimFOV > 0.0f && aimFOV < viewFOV && viewFOV < 180.0f)
+        {
+            constexpr float halfRadians = float(DEG_TO_RAD) * 0.5f;
+            auto scale = std::tan(aimFOV * halfRadians) / std::tan(viewFOV * halfRadians);
+            *x = 0.5f + (*x - 0.5f) * scale;
+            *y = 0.5f + (*y - 0.5f) * scale;
+        }
+        return true;
+    }
+
+    void Install(uint8_t* postProcessHeightBasedFOV)
+    {
+        // Only CHudNY::UpdateCrosshairs. The other call sets the firing direction.
+        auto hud = hook::pattern("E8 ? ? ? ? 83 C4 0C F3 0F 10 44 24 ? 8B ? 24 02 00 00");
+        if (hud.size() != 1)
+            return;
+
+        CCam__ReverseFindCam = (decltype(CCam__ReverseFindCam))injector::GetBranchDestination(postProcessHeightBasedFOV + 7).as_int();
+        GetVehicleAimOffset = injector::MakeCALL(hud.get_first(), GetVehicleAimOffsetForHUD, true).get();
     }
 }
 
@@ -2043,7 +2094,9 @@ public:
             // Custom FOV
             {
                 auto pattern = hook::pattern("56 6A ? 6A ? 8B F1 E8 ? ? ? ? 85 C0 0F 85");
-                CCamGame::shPostProcessHeightBasedFOV = safetyhook::create_inline(pattern.get_first(0), CCamGame::PostProcessHeightBasedFOV);
+                auto postProcessHeightBasedFOV = pattern.get_first<uint8_t>();
+                CTaskSimplePlayerDriveby::Install(postProcessHeightBasedFOV);
+                CCamGame::shPostProcessHeightBasedFOV = safetyhook::create_inline(postProcessHeightBasedFOV, CCamGame::PostProcessHeightBasedFOV);
 
                 FusionFixSettings.SetCallback("PREF_CUSTOMFOV", [](int32_t value)
                 {

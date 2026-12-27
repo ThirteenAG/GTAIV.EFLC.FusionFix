@@ -32,7 +32,7 @@ namespace CutsceneCuts
     void* (__thiscall* rage__crAnimation__FindTrack)(void*, uint8_t, uint16_t) = nullptr;
     bool (__thiscall* rage__crAnimation__CompositeDof)(void*, float, void*, bool, bool) = nullptr;
     uintptr_t crFrameDofFloatVtable = 0;
-    void* cameraManager = nullptr;
+    export uintptr_t* cameraManager = nullptr;
     uintptr_t (__thiscall* CCameraManager__GetFinalEffectiveLeafNode)(void*) = nullptr;
     // The PC implementations do not use the CCamInterface receiver.
     bool (__cdecl* CCamInterface__IsLookingBehind)() = nullptr;
@@ -196,7 +196,7 @@ namespace CutsceneCuts
         auto animationCall = legacy ? 0x3C : 0x48;
         auto trackCall = legacy ? 0x127 : 0x148;
         auto compositeCall = legacy ? 0x169 : 0x181;
-        cameraManager = *(void**)(sequence + 3);
+        cameraManager = *(uintptr_t**)(sequence + 3);
         CCameraManager__GetFinalEffectiveLeafNode = (decltype(CCameraManager__GetFinalEffectiveLeafNode))finalLeaf.get_first();
         CCamInterface__IsLookingBehind = (decltype(CCamInterface__IsLookingBehind))lookingBehind.get_first();
         CCameraManager__GetCutsceneCam = (decltype(CCameraManager__GetCutsceneCam))injector::GetBranchDestination(sequence + 7).as_int();

@@ -80,7 +80,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 
 #### Display
 
-- **FOV**, adjusts in-game field of view
+- **FOV**, adjusts the field of view and keeps the drive-by crosshair aligned as the view widens
 - **Language**, switch languages in-game like in previous versions, including Japanese in all three games of the Complete Edition
 - **Definition**, toggle the old fuzzy look from consoles
 - **Console Gamma**, restores contrasted look from consoles
