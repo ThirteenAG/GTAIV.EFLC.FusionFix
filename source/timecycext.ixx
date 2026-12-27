@@ -404,7 +404,7 @@ public:
 
         // Like CSetLightingConstantsRain::PreDraw, use the interpolated multiplier to blend both color and intensity.
         const float strength = m_fCurrentDirLightMultiplier;
-        if (strength < 1.0f && RainDefaultLight)
+        if (strength < 1.0f)
         {
             const auto& fallback = *RainDefaultLight;
             m_fCurrentDirLightColorR = std::lerp(fallback[0], m_fCurrentDirLightColorR, strength);
