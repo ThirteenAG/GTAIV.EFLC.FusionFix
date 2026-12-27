@@ -373,7 +373,10 @@ public:
                 // Handle crash state transitions when player exits/enters vehicles
                 if (PlayerCar != last_player_car)
                 {
-                    // Player changed vehicles or exited
+                    // Player changed vehicles or exited: a button held in the last vehicle is no tap in the next one
+                    prev_lb_pressed = false;
+                    prev_rb_pressed = false;
+
                     if (last_player_car != 0)
                     {
                         // Player exited a vehicle - check if it was crashed
@@ -407,9 +410,16 @@ public:
                     bool is_player_vehicle = (veh == PlayerCar);
                     bool player_in_vehicle = is_player_vehicle && player_fully_in_vehicle;
 
-                    // Skip processing if feature is disabled and no active blinkers
-                    if (!ti->get() && state.current_blinker == 0)
+                    // Switched off: lights the player turned on go out, hazard lights of a crashed vehicle stay
+                    if (!ti->get())
                     {
+                        if (state.current_blinker != 0 || state.blinkers_active)
+                            Natives::SetVehIndicatorlights(veh, false);
+                        if (state.manual_hazard && state.crash_state == VehicleState::NO_CRASH)
+                            Natives::SetVehHazardlights(veh, false);
+                        const auto crash_state = state.crash_state;
+                        state = VehicleState{};
+                        state.crash_state = crash_state;
                         continue;
                     }
 

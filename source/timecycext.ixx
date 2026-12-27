@@ -64,7 +64,7 @@ namespace CTimeCycleModifier
             }
         }
 
-        return 0;
+        return -1;
     }
 
     int GetHashFromIndex(int index)
@@ -172,7 +172,11 @@ public:
             float fSSIntensity = -1.0f;
             float fCHSSLightSize = -1.0f;
             sscanf(svLine.data(), "%255s %f %f %f %f %f %f", keyBuffer, &fVolFogDensity, &fVolFogHeightFalloff, &fVolFogAltitudeTweak, &fVolFogPower, &fSSIntensity, &fCHSSLightSize);
-            m_TimecycleModifiers[CTimeCycleModifier::GetIndexFromHash(hashStringLowercaseFromSeed(keyBuffer, 0))] = { fVolFogDensity, fVolFogHeightFalloff, fVolFogAltitudeTweak, fVolFogPower, fSSIntensity, fCHSSLightSize };
+            // Names the game's own modifier files don't have
+            const auto index = CTimeCycleModifier::GetIndexFromHash(hashStringLowercaseFromSeed(keyBuffer, 0));
+            if (index < 0)
+                continue;
+            m_TimecycleModifiers[index] = { fVolFogDensity, fVolFogHeightFalloff, fVolFogAltitudeTweak, fVolFogPower, fSSIntensity, fCHSSLightSize };
         }
     }
 };
@@ -279,7 +283,8 @@ public:
                         float fVolFogPower = 1.0f;
                         float fSSIntensity = 0.002f;
                         float fCHSSLightSize = 500.0f;
-                        sscanf(line.data(), "%f %f %f %f %f %f", &fVolFogDensity, &fVolFogHeightFalloff, &fVolFogAltitudeTweak, &fVolFogPower, &fSSIntensity, &fCHSSLightSize);
+                        // A copy of the line: missing values keep their defaults instead of coming from the next line
+                        sscanf(std::string(line).c_str(), "%f %f %f %f %f %f", &fVolFogDensity, &fVolFogHeightFalloff, &fVolFogAltitudeTweak, &fVolFogPower, &fSSIntensity, &fCHSSLightSize);
                         tmp_fVolFogDensity[h][w] = fVolFogDensity;
                         tmp_fVolFogHeightFalloff[h][w] = fVolFogHeightFalloff;
                         tmp_fVolFogAltitudeTweak[h][w] = fVolFogAltitudeTweak;

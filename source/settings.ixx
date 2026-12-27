@@ -5330,9 +5330,14 @@ public:
                 // Display and Graphics and their pages, not the pages of other tabs shown on the Display screen
                 auto root = CSettings::CustomScreenRoot();
                 auto graphicsTab = pMenuTab && ((*pMenuTab == 8 && (root == -1 || root == 8 || root == 49)) || *pMenuTab == 49);
-                if (graphicsTab || (pMenuTab && CSettings::GetSelectedPreference() == fpsCounterID) || fpsc->get())
+                static std::list<int64_t> m_times;
+                if (!graphicsTab && !(pMenuTab && CSettings::GetSelectedPreference() == fpsCounterID) && !fpsc->get())
                 {
-                    static std::list<int> m_times;
+                    // The next time it is shown it measures from new
+                    m_times.clear();
+                }
+                else
+                {
                     static int fontSize = 0;
 
                     auto pDevice = *RageDirect3DDevice9::m_pRealDevice;
@@ -5344,7 +5349,7 @@ public:
 
                     if (m_times.size() == 50)
                         m_times.pop_front();
-                    m_times.push_back(static_cast<int>(time.QuadPart));
+                    m_times.push_back(time.QuadPart);
 
                     uint32_t fps = 0;
                     if (m_times.size() >= 2)
