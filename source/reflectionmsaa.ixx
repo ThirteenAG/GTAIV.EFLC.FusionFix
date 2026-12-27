@@ -119,7 +119,21 @@ private:
         if (!pDevice)
             return;
 
-        if (!ReflectionMapColourRT || !RefMipBlur_VS || !RefMipBlur_PS || !RefMipBlurBlend_PS || !mQuadVertexDecl || !mQuadVertexBuffer)
+        if (!ReflectionMapColourRT || !ReflectionMapColourRT->mD3DTexture || !RefMipBlur_VS || !RefMipBlur_PS || !RefMipBlurBlend_PS || !mQuadVertexDecl || !mQuadVertexBuffer)
+            return;
+
+        static auto ReflectionResolution = FusionFixSettings.GetRef("PREF_REFLECTION_RESOLUTION");
+        const bool interior = g_bRenderInteriorReflection && *g_bRenderInteriorReflection;
+        if (!interior && !(ReflectionResolution && ReflectionResolution->get() && bDrawReflections))
+            return;
+
+        D3DVIEWPORT9 prevViewport{};
+        float prevOffsetConstant[4]{}, prevBlurConstant[4]{};
+        IDirect3DBaseTexture9* prevTex = nullptr;
+        if (FAILED(pDevice->GetViewport(&prevViewport)) ||
+            FAILED(pDevice->GetVertexShaderConstantF(238, prevOffsetConstant, 1)) ||
+            FAILED(pDevice->GetPixelShaderConstantF(206, prevBlurConstant, 1)) ||
+            FAILED(pDevice->GetTexture(0, &prevTex)))
             return;
 
         DWORD prevAddressV = 0;
@@ -146,8 +160,6 @@ private:
         IDirect3DVertexBuffer9* prevVertexBuffer = nullptr;
         UINT prevOffset = 0;
         UINT prevStride = 0;
-
-        IDirect3DBaseTexture9* prevTex = nullptr;
 
         IDirect3DVertexShader9* prevVS = nullptr;
         IDirect3DPixelShader9* prevPS = nullptr;
@@ -181,8 +193,7 @@ private:
         pDevice->GetVertexShader(&prevVS);
         pDevice->GetPixelShader(&prevPS);
 
-        static auto ReflectionResolution = FusionFixSettings.GetRef("PREF_REFLECTION_RESOLUTION");
-        if (((ReflectionResolution && ReflectionResolution->get()) && bDrawReflections) || (g_bRenderInteriorReflection && *g_bRenderInteriorReflection))
+        // Render the reflection mip chain.
         {
             pDevice->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
             pDevice->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
@@ -212,7 +223,7 @@ private:
                     pDevice->SetRenderTarget(0, ReflectionMapColourSurface);
                     pDevice->SetDepthStencilSurface(nullptr);
 
-                    if (*g_bRenderInteriorReflection)
+                    if (interior)
                     {
                         pDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
                         pDevice->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
@@ -287,6 +298,9 @@ private:
 
         pDevice->SetRenderTarget(0, prevSurface);
         pDevice->SetDepthStencilSurface(prevDepthStencilSurface);
+        pDevice->SetViewport(&prevViewport);
+        pDevice->SetVertexShaderConstantF(238, prevOffsetConstant, 1);
+        pDevice->SetPixelShaderConstantF(206, prevBlurConstant, 1);
 
         pDevice->SetVertexDeclaration(prevVertexDecl);
         pDevice->SetStreamSource(0, prevVertexBuffer, prevOffset, prevStride);

@@ -1874,7 +1874,6 @@ private:
         auto pDevice = rage::grcDevice::GetD3DDevice();
         IDirect3DPixelShader9* pShader = nullptr;
         HRESULT hr = S_FALSE;
-        pDevice->GetPixelShader(&pShader);
         // atmoscatt clouds
         if (PostFxResources.DiffuseTex != nullptr)
         {
@@ -1882,6 +1881,7 @@ private:
             PostFxResources.DiffuseTex->GetSurfaceLevel(0, &DiffuseSurf);
             if (DiffuseSurf)
             {
+                pDevice->GetPixelShader(&pShader);
                 IDirect3DSurface9* oldRenderTarget1 = 0;
                 pDevice->GetRenderTarget(1, &oldRenderTarget1);
                 pDevice->SetRenderTarget(1, DiffuseSurf);
@@ -1894,8 +1894,6 @@ private:
                 SAFE_RELEASE(pShader);
                 return hr;
             }
-            SAFE_RELEASE(DiffuseSurf);
-            SAFE_RELEASE(pShader);
         }
         return hbDrawSkyHook.fun(_this, edx, a2, a3, a4, a5, a6, a7);
     }
