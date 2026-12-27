@@ -730,6 +730,7 @@ export namespace EntityLights
 {
     bool legacy = false;
     thread_local bool gatheringShadows = false;
+    thread_local uintptr_t fullStrengthSource = 0;
     uintptr_t* pModelInfos = nullptr;
     CPool<void*>** pBuildingPool = nullptr;
     CPool<void*>** pAnimatedBuildingPool = nullptr;
@@ -2987,6 +2988,7 @@ export namespace CStreamingEngine
 
 export namespace CRenderer
 {
+    uint32_t* ms_canPreRender = nullptr;
     void (__cdecl* AddToDrawListEntityListShadow)(int32_t, int32_t, int32_t, int32_t, int32_t) = nullptr;
 }
 
@@ -3538,6 +3540,10 @@ public:
         game_rand = *pattern.get_first<int(__cdecl)()>(0);
 
         EntityLights::Init();
+
+        // Read the mask before the shadow cut hook replaces this test in CEntity::ProcessLightsForEntity.
+        auto processLights = (uint8_t*)EntityLights::CEntity__ProcessLightsForEntity;
+        CRenderer::ms_canPreRender = *(uint32_t**)(processLights + (EntityLights::legacy ? 0x4A : 0x49));
 
         pattern = find_pattern("83 3D ? ? ? ? ? F3 0F 10 05 ? ? ? ? F3 0F 59 C1", "83 3D ? ? ? ? ? F3 0F 10 05 ? ? ? ? F3 0F 59 05");
         CReplayMgr::dword_11F7060 = *pattern.get_first<uint32_t*>(2);
