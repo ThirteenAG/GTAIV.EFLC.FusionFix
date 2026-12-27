@@ -168,6 +168,8 @@
   "MISC.LookBehindCameraTilt.description": "При взгляде назад в машине или на мотоцикле камера слегка наклоняется.",
   "MISC.LadderCameraTilt.description": "Камера наклоняется вниз, когда игрок лезет по лестнице.",
   "MISC.CenteredVehCam.description": "Камера транспорта расположена по центру за транспортом.",
+  "MISC.ConsoleAimAnimation": "Анимация прицеливания как на консолях",
+  "MISC.ConsoleAimAnimation.description": "При свободном прицеливании с геймпада вне транспорта корпус персонажа поворачивается с небольшой задержкой, как на консолях.",
   "MISC.ConsoleAutoExposure.description": "Экспозиция подстраивается под освещение, как на консолях.",
   "MISC.ConsoleCarReflectionsAndDirt": "Консольные отражения и грязь на машинах",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Более сильные отражения на машинах, и машины могут появляться грязными, как на консолях.",

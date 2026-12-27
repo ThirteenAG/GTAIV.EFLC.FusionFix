@@ -168,6 +168,8 @@
   "MISC.LookBehindCameraTilt.description": "The camera tilts slightly when you look behind in a car or on a bike.",
   "MISC.LadderCameraTilt.description": "The camera tilts down while the player climbs a ladder.",
   "MISC.CenteredVehCam.description": "The vehicle camera is centered behind the vehicle.",
+  "MISC.ConsoleAimAnimation": "Console Aim Animation",
+  "MISC.ConsoleAimAnimation.description": "When you free aim on foot with a controller, your character's upper body turns with a slight delay, as on consoles.",
   "MISC.ConsoleAutoExposure.description": "Exposure adapts to light like on the consoles.",
   "MISC.ConsoleCarReflectionsAndDirt": "Console Car Reflections And Dirt",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Stronger car reflections, and cars can be dirty when they appear, like on the consoles.",

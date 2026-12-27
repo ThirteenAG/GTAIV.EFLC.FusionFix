@@ -2455,6 +2455,7 @@ public:
             { "PREF_BLOCKONLOSTFOCUS",       "MAIN.BlockOnLostFocus" },
             { "PREF_TRANSPARENTMAPMENU",     "MISC.TransparentMapMenu" },
             { "PREF_EXTENDEDSNIPERCONTROLS", "MISC.ExtendedSniperControls" },
+            { "PREF_CONSOLEAIMANIMATION",    "MISC.ConsoleAimAnimation" },
             { "PREF_TIMEDEVENTS",            "MISC.TimedEvents" },
             { "PREF_VOLUMETRICFOG",          "FOG.VolumetricFog" },
             { "PREF_TONEMAPPING",            "MISC.ToneMapping" },
@@ -2551,7 +2552,8 @@ public:
         for (auto screen : { MenuScreen::Controls, MenuScreen::TitleControls })
         {
             auto advanced = AddPage(screen, "@ff.page.advanced");
-            for (auto id : { "MISC.AlwaysRun", "MISC.ZoomedMovement", "MISC.ExtendedSniperControls" }) AddSetting(advanced, id);
+            for (auto id : { "MISC.AlwaysRun", "MISC.ZoomedMovement", "MISC.ExtendedSniperControls", "MISC.ConsoleAimAnimation" })
+                AddSetting(advanced, id);
             AddEmptyLine(advanced);
             for (auto id : { "MISC.TurnIndicators", "MISC.AutoClimbLadders", "MISC.PlayerJumpRagdollControl", "MISC.AlwaysShowBulletTraces" }) AddSetting(advanced, id);
             AddEmptyLine(advanced);

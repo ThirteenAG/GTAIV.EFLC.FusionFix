@@ -168,6 +168,8 @@
   "MISC.LookBehindCameraTilt.description": "Im Auto oder auf dem Motorrad neigt sich die Kamera beim Blick nach hinten leicht.",
   "MISC.LadderCameraTilt.description": "Die Kamera neigt sich nach unten, während der Spieler eine Leiter hochklettert.",
   "MISC.CenteredVehCam.description": "Die Fahrzeugkamera ist mittig hinter dem Fahrzeug.",
+  "MISC.ConsoleAimAnimation": "Zielanimation wie auf Konsolen",
+  "MISC.ConsoleAimAnimation.description": "Beim freien Zielen zu Fuß mit einem Controller dreht sich der Oberkörper wie auf Konsolen leicht verzögert.",
   "MISC.ConsoleAutoExposure.description": "Die Belichtung passt sich wie auf den Konsolen dem Licht an.",
   "MISC.ConsoleCarReflectionsAndDirt": "Konsolen-Fahrzeugspiegelungen und -schmutz",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Stärkere Fahrzeugspiegelungen, und Fahrzeuge können beim Erscheinen schmutzig sein, wie auf den Konsolen.",
