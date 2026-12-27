@@ -283,6 +283,11 @@
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
     },
     {
+      "id": "MISC.LookBehindCameraTilt", "type": "bool", "default": 1,
+      "label": "@MISC.LookBehindCameraTilt", "description": "@MISC.LookBehindCameraTilt.description",
+      "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
+    },
+    {
       "id": "MISC.LadderCameraTilt", "type": "bool", "default": 1,
       "label": "@Ladder Cam Tilt", "description": "@MISC.LadderCameraTilt.description",
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]

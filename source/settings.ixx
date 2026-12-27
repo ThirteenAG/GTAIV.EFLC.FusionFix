@@ -2485,6 +2485,7 @@ public:
             { "PREF_FALLINGCAMERA",          "MISC.FallingCamera" },
             { "PREF_CONFINECURSOR",          "MAIN.ConfineCursor" },
             { "PREF_JUMPRAGDOLL",            "MISC.PlayerJumpRagdollControl" },
+            { "PREF_LOOKBEHINDCAMERATILT",   "MISC.LookBehindCameraTilt" },
             { "PREF_LADDERCAMTILT",          "MISC.LadderCameraTilt" },
             { "PREF_GUIDEDLADDERCAMERA",     "MISC.GuidedLadderCamera" },
             { "PREF_AUTOCENTERCAMERA",       "MISC.AutoCenterCamera" },
@@ -2599,7 +2600,7 @@ public:
         {
             AddSetting(screen, "MISC.FieldOfView", "MO_SUB");
             auto camera = AddPage(screen, "@ff.page.camera", "MO_DEF", true);
-            for (auto id : { "MAIN.CameraShake", "MISC.CenteredVehCam", "MISC.CenteredFootCam", "MISC.StuntJumpCamera", "MISC.ActionCamera", "MISC.FallingCamera", "MISC.LadderCameraTilt", "MISC.GuidedLadderCamera" }) AddSetting(camera, id);
+            for (auto id : { "MAIN.CameraShake", "MISC.CenteredVehCam", "MISC.CenteredFootCam", "MISC.StuntJumpCamera", "MISC.ActionCamera", "MISC.FallingCamera", "MISC.LookBehindCameraTilt", "MISC.LadderCameraTilt", "MISC.GuidedLadderCamera" }) AddSetting(camera, id);
             auto advanced = AddPage(screen, "@ff.page.advanced", "MO_DEF", true);
             for (auto id : { "MISC.ConsoleGamma", "MISC.ToneMapping", "MISC.ScreenFilter", "MISC.ConsoleAutoExposure", "MISC.TreeLighting", "MISC.TreeAlpha" }) AddSetting(advanced, id);
             AddEmptyLine(advanced);
