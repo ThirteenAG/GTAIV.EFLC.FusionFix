@@ -35,26 +35,16 @@ namespace SpriteTextureAnimation
 
     void Install()
     {
-        auto ce = hook::pattern("F3 0F 11 46 54 80 7C 24 2F 00 8D 4E 10 74 32 F3 0F 59 E7");
-        auto legacy = hook::pattern("F3 0F 11 43 54 80 7C 24 13 00 8D 7B 10 74 32 F3 0F 59 CC");
-        if (ce.size() + legacy.size() != 1)
-            return;
+        auto afterTransition = hook::pattern("F3 0F 11 46 54 80 7C 24 2F 00 8D 4E 10 74 32 F3 0F 59 E7");
+        bLegacy = afterTransition.empty(); // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+        if (bLegacy)
+            afterTransition = hook::pattern("F3 0F 11 43 54 80 7C 24 13 00 8D 7B 10 74 32 F3 0F 59 CC");
 
-        bLegacy = ce.empty();
-        auto continuation = (bLegacy ? legacy : ce).get_first<uint8_t>(5);
         auto phaseTest = hook::pattern(bLegacy
             ? "F3 0F 11 43 54 0F 82 ? ? ? ? 8B 86 1C 01 00 00 8B C8 C1 E9 0D"
             : "F3 0F 11 56 54 0F 82 ? ? ? ? 8B 97 1C 01 00 00 8B C2 C1 E8 0D");
-        if (phaseTest.size() != 1)
-            return;
-
-        // The native JB skips the transition and lands on the physics CMP.
-        auto transition = phaseTest.get_first<uint8_t>(11);
-        if (transition + *(int32_t*)(transition - 4) != continuation)
-            return;
-
-        pFrameTransition = (uintptr_t)transition;
-        static auto rage__ptxSprite__UpdateParallel_Hook = safetyhook::create_mid(continuation, CatchUp);
+        pFrameTransition = (uintptr_t)phaseTest.get_first(11);
+        static auto rage__ptxSprite__UpdateParallel_Hook = safetyhook::create_mid(afterTransition.get_first(5), CatchUp);
     }
 }
 
