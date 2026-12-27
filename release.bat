@@ -8,10 +8,10 @@ copy bin\GTAIV.EFLC.FusionFix.asi data\plugins\GTAIV.EFLC.FusionFix.asi || exit 
 rem d3d9.dll is only a pass-through to the system's d3d9.dll (source/d3d9)
 copy bin\d3d9.dll data\d3d9.dll
 
-call buildimg.bat
-call buildwtd.bat
+call buildimg.bat || exit /b 1
+call buildwtd.bat || exit /b 1
 call buildshaders.bat
-call buildgxt.bat
+call buildgxt.bat || exit /b 1
 
 7z a "GTAIV.EFLC.FusionFix.zip" ".\data\*" ^
 -x!update\GTAIV.EFLC.FusionFix\GTAIV.EFLC.FusionFix ^
@@ -24,4 +24,4 @@ call buildgxt.bat
 -x!FusionFixHub.exe ^
 -xr!*\.gitkeep
 
-exit /b 0
+exit /b %errorlevel%
