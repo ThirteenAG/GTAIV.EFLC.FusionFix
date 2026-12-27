@@ -56,15 +56,12 @@ public:
             if (legacy)
                 pattern = hook::pattern("81 F9 10 27 00 00 0F 82 ? ? ? ? 8B 4F 24 F7 C1 00 00 00 08");
 
-            if (pattern.size() == 1)
+            static auto CIntermezzoEventFalling__DetectTriggerHook = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)
             {
-                static auto CIntermezzoEventFalling__DetectTriggerHook = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)
-                {
-                    static auto FallingCamera = FusionFixSettings.GetRef("PREF_FALLINGCAMERA");
-                    if (!FallingCamera->get())
-                        (legacy ? regs.ecx : regs.eax) = 0; // Elapsed time since leaving the vehicle
-                });
-            }
+                static auto FallingCamera = FusionFixSettings.GetRef("PREF_FALLINGCAMERA");
+                if (!FallingCamera->get())
+                    (legacy ? regs.ecx : regs.eax) = 0; // Elapsed time since leaving the vehicle
+            });
 
             // Skip CCamInterface::TriggerStuntJump and the slow motion that goes with it
             pattern = hook::pattern("8D 46 ? 50 B9 ? ? ? ? E8 ? ? ? ? E8");
