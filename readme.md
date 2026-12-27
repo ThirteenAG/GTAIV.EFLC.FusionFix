@@ -343,7 +343,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Significantly reduced pop-in on higher graphics settings
 - Restored functionality of some rain parameters from visualsettings.dat
 - Fixed black rain droplets and missing refraction
-- Restored console rain density
+- Restored Xbox 360 rain lighting and density
 - Sped up menu and pause transitions
 - Pressed radar zoom out button now will make it stay zoomed out for a few seconds
 - Fixed date won't advance after dying, being busted or respraying at certain time
