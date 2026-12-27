@@ -17,7 +17,7 @@ raincollision.waterspeed	1.00
 			
 #Values for rain GPU particle effect			
 rain.NumberParticles.ps3	4096		
-rain.NumberParticles	4096		
+rain.NumberParticles	16384
 rain.UseLitShader	1.00		
 # rain.gravity	0.00	0.00	-0.98
 rain.gravity.x	0.00		

@@ -2214,7 +2214,7 @@ private:
         auto prefPattern = hook::pattern("FF 34 FD ? ? ? ? 56 E8 ? ? ? ? 83 C4 08 85 C0 0F 84 ? ? ? ? 47 81 FF");
         legacyExecutable = prefPattern.empty(); // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
         if (legacyExecutable)
-            prefPattern = hook::pattern("8B 04 F5 ? ? ? ? 50 57 E8 ? ? ? ? 83 C4 08 85 C0 74 ? 83 C6 01 81 FE");
+            prefPattern = hook::pattern("8B 04 F5 ? ? ? ? 50 57 E8 ? ? ? ? 83 C4 08 85 C0 74 ? 83 C6 01 81 FE A5 00 00 00");
         auto prefNames = prefPattern.get_first<uint8_t>();
         auto originalNames = reinterpret_cast<MenuPrefs*>(*reinterpret_cast<uintptr_t*>(prefNames + 3) - offsetof(MenuPrefs, name));
         auto originalCount = *reinterpret_cast<uint32_t*>(prefNames + (legacyExecutable ? 26 : 27));
@@ -2482,8 +2482,10 @@ public:
             { "PREF_AUTOCLIMBLADDERS",       "MISC.AutoClimbLadders" },
             { "PREF_STUNTJUMPCAM",           "MISC.StuntJumpCamera" },
             { "PREF_ACTIONCAM",              "MISC.ActionCamera" },
+            { "PREF_FALLINGCAMERA",          "MISC.FallingCamera" },
             { "PREF_CONFINECURSOR",          "MAIN.ConfineCursor" },
             { "PREF_JUMPRAGDOLL",            "MISC.PlayerJumpRagdollControl" },
+            { "PREF_LOOKBEHINDCAMERATILT",   "MISC.LookBehindCameraTilt" },
             { "PREF_LADDERCAMTILT",          "MISC.LadderCameraTilt" },
             { "PREF_GUIDEDLADDERCAMERA",     "MISC.GuidedLadderCamera" },
             { "PREF_AUTOCENTERCAMERA",       "MISC.AutoCenterCamera" },
@@ -2598,7 +2600,7 @@ public:
         {
             AddSetting(screen, "MISC.FieldOfView", "MO_SUB");
             auto camera = AddPage(screen, "@ff.page.camera", "MO_DEF", true);
-            for (auto id : { "MAIN.CameraShake", "MISC.CenteredVehCam", "MISC.CenteredFootCam", "MISC.StuntJumpCamera", "MISC.ActionCamera", "MISC.LadderCameraTilt", "MISC.GuidedLadderCamera" }) AddSetting(camera, id);
+            for (auto id : { "MAIN.CameraShake", "MISC.CenteredVehCam", "MISC.CenteredFootCam", "MISC.StuntJumpCamera", "MISC.ActionCamera", "MISC.FallingCamera", "MISC.LookBehindCameraTilt", "MISC.LadderCameraTilt", "MISC.GuidedLadderCamera" }) AddSetting(camera, id);
             auto advanced = AddPage(screen, "@ff.page.advanced", "MO_DEF", true);
             for (auto id : { "MISC.ConsoleGamma", "MISC.ToneMapping", "MISC.ScreenFilter", "MISC.ConsoleAutoExposure", "MISC.TreeLighting", "MISC.TreeAlpha" }) AddSetting(advanced, id);
             AddEmptyLine(advanced);
