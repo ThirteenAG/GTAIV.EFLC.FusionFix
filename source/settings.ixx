@@ -4312,7 +4312,7 @@ private:
     // ---------------------------------------------------------------------------------------------
     // Changes of Fusion Fix's settings
 
-    static inline DWORD gameThread = 0;
+    static inline std::atomic<DWORD> gameThread{ 0 };
     static inline std::mutex changesMutex;
     static inline std::vector<int32_t> pendingChanges;
 
@@ -4320,10 +4320,12 @@ private:
     // Changes from other threads (editors through Reload, other menu hosts) are applied with the next frame.
     static void OnPluginChange(int32_t preference)
     {
-        if (gameThread && GetCurrentThreadId() != gameThread)
+        if (GetCurrentThreadId() != gameThread.load())
         {
             std::lock_guard lock(changesMutex);
-            pendingChanges.push_back(preference);
+            // ApplyChange reads the latest value, so each preference only needs one notification.
+            if (std::find(pendingChanges.begin(), pendingChanges.end(), preference) == pendingChanges.end())
+                pendingChanges.push_back(preference);
             return;
         }
         ApplyChange(preference);
@@ -4356,7 +4358,7 @@ public:
     // changed
     static void ProcessChanges()
     {
-        gameThread = GetCurrentThreadId();
+        gameThread.store(GetCurrentThreadId());
         std::vector<int32_t> changes;
         {
             std::lock_guard lock(changesMutex);
@@ -5330,9 +5332,12 @@ public:
                 // Display and Graphics and their pages, not the pages of other tabs shown on the Display screen
                 auto root = CSettings::CustomScreenRoot();
                 auto graphicsTab = pMenuTab && ((*pMenuTab == 8 && (root == -1 || root == 8 || root == 49)) || *pMenuTab == 49);
-                if (graphicsTab || (pMenuTab && CSettings::GetSelectedPreference() == fpsCounterID) || fpsc->get())
+                static std::deque<int64_t> m_times;
+                const bool showFPS = graphicsTab || (pMenuTab && CSettings::GetSelectedPreference() == fpsCounterID) || fpsc->get();
+                if (!showFPS)
+                    m_times.clear();
+                else
                 {
-                    static std::list<int> m_times;
                     static int fontSize = 0;
 
                     auto pDevice = *RageDirect3DDevice9::m_pRealDevice;
@@ -5344,10 +5349,10 @@ public:
 
                     if (m_times.size() == 50)
                         m_times.pop_front();
-                    m_times.push_back(static_cast<int>(time.QuadPart));
+                    m_times.push_back(time.QuadPart);
 
                     uint32_t fps = 0;
-                    if (m_times.size() >= 2)
+                    if (m_times.back() > m_times.front())
                         fps = static_cast<uint32_t>(0.5f + (static_cast<double>(m_times.size() - 1) * static_cast<double>(frequency.QuadPart)) / static_cast<double>(m_times.back() - m_times.front()));
 
                     if (!pFPSFont)

@@ -135,11 +135,13 @@ auto SeasonalManager::Init() -> void
     {
         if (value)
         {
-            unsub_onGameProcessEvent = FusionFix::onGameProcessEvent() += onGameProcessEvent;
+            if (!unsub_onGameProcessEvent)
+                unsub_onGameProcessEvent = FusionFix::onGameProcessEvent() += onGameProcessEvent;
         }
         else
         {
-            unsub_onGameProcessEvent();
+            if (unsub_onGameProcessEvent)
+                unsub_onGameProcessEvent();
             unsub_onGameProcessEvent = nullptr;
 
             if (GetCurrent() != SeasonalType::None)
