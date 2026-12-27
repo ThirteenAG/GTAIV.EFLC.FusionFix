@@ -268,6 +268,11 @@
       "page": "controls", "group": "@group.movement", "control": [ "switch", "cycler" ]
     },
     {
+      "id": "MISC.ConsoleAimAnimation", "type": "bool", "default": 0,
+      "label": "@MISC.ConsoleAimAnimation", "description": "@MISC.ConsoleAimAnimation.description",
+      "page": "controls", "group": "@group.movement", "control": [ "switch", "cycler" ]
+    },
+    {
       "id": "MAIN.CameraShake", "type": "bool", "default": 1,
       "label": "@Camera Shake", "description": "@MAIN.CameraShake.description",
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]

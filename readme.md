@@ -153,6 +153,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Instant Taxi Stop**, makes the taxi stop immediately after skipping taxi ride journey
 - **Look-Around Sensitivity**, controls the look sensitivity when using controller
 - **Aiming Sensitivity**, controls the aim sensitivity when using controller
+- **Console Aim Animation**, restores the slight delay in upper-body rotation when free aiming on foot with a controller and an AK-47 or M4 (off by default)
 - **Mouse Look Sensitivity**, controls the look sensitivity when using mouse
 - **Mouse Aim Sensitivity**, controls the aim sensitivity when using mouse
 - **Vehicle Camera Centering Delay**, controls the time until vehicle camera auto centering kicks in after moving it

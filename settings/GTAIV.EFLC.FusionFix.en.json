@@ -164,6 +164,8 @@
   "MISC.CenteredFootCam.description": "The camera on foot is centered behind the player.",
   "MISC.LadderCameraTilt.description": "The camera tilts down while the player climbs a ladder.",
   "MISC.CenteredVehCam.description": "The vehicle camera is centered behind the vehicle.",
+  "MISC.ConsoleAimAnimation": "Console Aim Animation",
+  "MISC.ConsoleAimAnimation.description": "The upper body turns with a slight delay when free aiming on foot with a controller and an AK-47 or M4, like on consoles.",
   "MISC.ConsoleAutoExposure.description": "Exposure adapts to light like on the consoles.",
   "MISC.ConsoleCarReflectionsAndDirt": "Console Car Reflections And Dirt",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Stronger car reflections, and cars can be dirty when they appear, like on the consoles.",
