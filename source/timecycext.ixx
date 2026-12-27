@@ -64,7 +64,7 @@ namespace CTimeCycleModifier
             }
         }
 
-        return 0;
+        return -1;
     }
 
     int GetHashFromIndex(int index)
@@ -79,7 +79,7 @@ namespace CTimeCycleModifier
 }
 
 template <typename T>
-void FillGaps(T(*out)[NUMWEATHERS], float (*in)[NUMWEATHERS])
+void FillGaps(T(*out)[NUMWEATHERS], float (*in)[NUMWEATHERS], float fallback = 0.0f)
 {
     int w;
     for (w = 0; w < NUMWEATHERS; w++)
@@ -93,7 +93,10 @@ void FillGaps(T(*out)[NUMWEATHERS], float (*in)[NUMWEATHERS])
         for (hend = 0; hend < NUMHOURS; hend++)
             if (in[hend][w] != -1.0f)
                 goto foundstart;
-        return; // this should never happen
+        // No interpolation anchors for this weather. Keep processing the others.
+        for (int h = 0; h < NUMHOURS; ++h)
+            out[h][w] = fallback;
+        continue;
     foundstart:
         // Found the start of a block of filled in entries
         for (h1 = NEXT(hend); h1 != hend; h1 = h2)
@@ -172,7 +175,10 @@ public:
             float fSSIntensity = -1.0f;
             float fCHSSLightSize = -1.0f;
             sscanf(svLine.data(), "%255s %f %f %f %f %f %f", keyBuffer, &fVolFogDensity, &fVolFogHeightFalloff, &fVolFogAltitudeTweak, &fVolFogPower, &fSSIntensity, &fCHSSLightSize);
-            m_TimecycleModifiers[CTimeCycleModifier::GetIndexFromHash(hashStringLowercaseFromSeed(keyBuffer, 0))] = { fVolFogDensity, fVolFogHeightFalloff, fVolFogAltitudeTweak, fVolFogPower, fSSIntensity, fCHSSLightSize };
+            const int index = CTimeCycleModifier::GetIndexFromHash(hashStringLowercaseFromSeed(keyBuffer, 0));
+            if (index < 0)
+                continue;
+            m_TimecycleModifiers[index] = { fVolFogDensity, fVolFogHeightFalloff, fVolFogAltitudeTweak, fVolFogPower, fSSIntensity, fCHSSLightSize };
         }
     }
 };
@@ -279,7 +285,7 @@ public:
                         float fVolFogPower = 1.0f;
                         float fSSIntensity = 0.002f;
                         float fCHSSLightSize = 500.0f;
-                        sscanf(line.data(), "%f %f %f %f %f %f", &fVolFogDensity, &fVolFogHeightFalloff, &fVolFogAltitudeTweak, &fVolFogPower, &fSSIntensity, &fCHSSLightSize);
+                        sscanf(std::string(line).c_str(), "%f %f %f %f %f %f", &fVolFogDensity, &fVolFogHeightFalloff, &fVolFogAltitudeTweak, &fVolFogPower, &fSSIntensity, &fCHSSLightSize);
                         tmp_fVolFogDensity[h][w] = fVolFogDensity;
                         tmp_fVolFogHeightFalloff[h][w] = fVolFogHeightFalloff;
                         tmp_fVolFogAltitudeTweak[h][w] = fVolFogAltitudeTweak;
@@ -297,12 +303,12 @@ public:
 
     static void UpdateArrays()
     {
-        FillGaps(m_fVolFogDensity, tmp_fVolFogDensity);
-        FillGaps(m_fVolFogHeightFalloff, tmp_fVolFogHeightFalloff);
-        FillGaps(m_fVolFogAltitudeTweak, tmp_fVolFogAltitudeTweak);
-        FillGaps(m_fVolFogPower, tmp_fVolFogPower);
-        FillGaps(m_fSSIntensity, tmp_fSSIntensity);
-        FillGaps(m_fCHSSLightSize, tmp_fCHSSLightSize);
+        FillGaps(m_fVolFogDensity, tmp_fVolFogDensity, 0.004f);
+        FillGaps(m_fVolFogHeightFalloff, tmp_fVolFogHeightFalloff, 0.015f);
+        FillGaps(m_fVolFogAltitudeTweak, tmp_fVolFogAltitudeTweak, 0.7f);
+        FillGaps(m_fVolFogPower, tmp_fVolFogPower, 1.0f);
+        FillGaps(m_fSSIntensity, tmp_fSSIntensity, 0.002f);
+        FillGaps(m_fCHSSLightSize, tmp_fCHSSLightSize, 500.0f);
 
         FillGaps(m_fDirLightColorR, tmp_fDirLightColorR);
         FillGaps(m_fDirLightColorG, tmp_fDirLightColorG);
