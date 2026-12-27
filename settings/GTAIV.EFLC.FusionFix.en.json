@@ -143,6 +143,8 @@
   "MAIN.SkipIntro.description": "Skips the logos and the legal screen when the game starts.",
   "MAIN.SkipMenu.description": "Loads the last save when the game starts instead of showing the main menu.",
   "MISC.ActionCamera.description": "The cinematic camera when climbing fences and jacking cars.",
+  "MISC.FallingCamera": "Falling Camera",
+  "MISC.FallingCamera.description": "The cinematic camera when falling from a great height.",
   "MISC.AltDialogue.description": "Alternative lines of dialogue cut from the game.",
   "MISC.AlwaysDisplayHealthOnReticle": "Always Display Health On Reticle",
   "MISC.AlwaysDisplayHealthOnReticle.description": "Shows the health of people on the reticle with keyboard and mouse.",
