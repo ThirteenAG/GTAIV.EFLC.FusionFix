@@ -85,14 +85,14 @@ namespace UpperBody
     void CheckFreeAim(SafetyHookContext& regs)
     {
         static auto animation = FusionFixSettings.GetRef("PREF_CONSOLEAIMANIMATION");
-        if (!animation || !animation->get())
+        if (!animation->get())
             return;
 
         // CCamAimWeapon::Process passes control, vehicle and ped to AimFree.
         // The cover result is at ESP+0x98 on legacy builds and ESP+0xF4 on CE.
         const auto control = *(uintptr_t*)regs.esp;
         const auto ped = *(uintptr_t*)(regs.esp + 8);
-        if (regs.ecx != camera || !control || !ped || ped != CPlayer::getLocalPlayerPed()
+        if (!ped || ped != CPlayer::getLocalPlayerPed()
             || *(uintptr_t*)(regs.esp + 4) || *(uint8_t*)(regs.esp + (legacy ? 0x98 : 0xF4))
             || (*(uint8_t*)(ped + 0x26C) & 4) || *(uintptr_t*)(ped + (legacy ? 0x3A8 : 0x398))
             || *(uint8_t*)(control + 0x3289) || *(uint8_t*)(control + 0x328D))
@@ -101,11 +101,11 @@ namespace UpperBody
         aimingPed = ped;
     }
 
+    // At the call of CIkManager::PointGunAtPosition
     void DelayPose(SafetyHookContext& regs)
     {
         const auto ped = aimingPed;
-        if (!ped || (legacy ? regs.ebx : regs.esi) != ped || (legacy ? regs.esi : regs.edi) != camera
-            || regs.ecx != ped + (legacy ? 0xBC0 : 0xBB0))
+        if (!ped)
             return;
 
         // Both CIkManager::PointGunAtPosition calls pass a local Vector3 by reference.
@@ -114,8 +114,7 @@ namespace UpperBody
         const auto matrix = *(rage::Matrix44**)(ped + 0x20);
         const auto weaponObject = *(uintptr_t*)(ped + (legacy ? 0x2DC : 0x2C4));
         const auto dt = *CTimer::fTimeStep;
-        if ((uintptr_t)point != regs.esp + (legacy ? 0x28 : 0x58) || !matrix || !weaponObject
-            || !(dt > 0.0f && dt <= 0.08f))
+        if (!weaponObject || !(dt > 0.0f && dt <= 0.08f))
         {
             history.count = 0;
             return;
@@ -159,36 +158,21 @@ namespace UpperBody
 
     void Install()
     {
-        auto process = find_pattern<2>(legacy
+        auto pattern = hook::pattern(legacy
             ? "55 8B EC 83 E4 F0 81 EC 44 01 00 00 53 56 8B F1 C6 86 C4 02 00 00 00"
             : "55 8B EC 83 E4 F0 81 EC A4 01 00 00 53 56 57 8B F9 C6 87 C4 02 00 00 00");
-        auto aimFree = find_pattern<2>(legacy
+        static auto CCamAimWeapon__ProcessHook = safetyhook::create_mid(pattern.get_first(), BeginCamera);
+
+        pattern = hook::pattern(legacy
             ? "53 51 52 8B CE E8 ? ? ? ? D9 86 1C 02 00 00 80 A6 A8 01 00 00 F3"
             : "56 53 FF B4 24 EC 00 00 00 E8 ? ? ? ? F3 0F 10 87 1C 02 00 00");
-        auto pointGun = find_pattern<3>(legacy
+        static auto CCamAimWeapon__AimFreeHook = safetyhook::create_mid(pattern.get_first(legacy ? 5 : 9), CheckFreeAim);
+
+        pattern = hook::pattern(legacy
             ? "D9 E8 51 8D ? 24 24 D9 1C 24 ? 8D 8B C0 0B 00 00 E8"
             : "8D 8E B0 0B 00 00 51 8D 44 24 54 C7 04 24 00 00 80 3F 50 E8");
-        if (process.size() != 1 || aimFree.size() != 1 || pointGun.size() != 2)
-            return;
-
-        auto first = pointGun.get(0).get<void>(legacy ? 17 : 19);
-        auto second = pointGun.get(1).get<void>(legacy ? 17 : 19);
-        if (injector::GetBranchDestination(first).as_int() != injector::GetBranchDestination(second).as_int())
-            return;
-
-        // Enable the free-aim gate last. Roll back the other hooks if installation fails.
-        std::array pending = {
-            safetyhook::create_mid(first, DelayPose, SafetyHookMid::StartDisabled),
-            safetyhook::create_mid(second, DelayPose, SafetyHookMid::StartDisabled),
-            safetyhook::create_mid(process.get_first(), BeginCamera, SafetyHookMid::StartDisabled),
-            safetyhook::create_mid(aimFree.get_first(legacy ? 5 : 9), CheckFreeAim, SafetyHookMid::StartDisabled)
-        };
-        for (auto& hook : pending)
-        {
-            if (!hook || !hook.enable())
-                return;
-        }
-        static auto installed = std::move(pending);
+        static auto PointGunAtPositionHook1 = safetyhook::create_mid(pattern.count(2).get(0).get<void>(legacy ? 17 : 19), DelayPose);
+        static auto PointGunAtPositionHook2 = safetyhook::create_mid(pattern.count(2).get(1).get<void>(legacy ? 17 : 19), DelayPose);
     }
 }
 
