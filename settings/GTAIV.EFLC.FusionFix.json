@@ -20,6 +20,12 @@
   ],
   "settings": [
     {
+      "id": "MAIN.ShaderPrecompile", "type": "bool", "default": 1,
+      "label": "@Shader Precompilation", "description": "@MAIN.ShaderPrecompile.description",
+      "page": "game", "group": "@group.startup", "control": [ "switch", "cycler" ], "apply": "restart",
+      "presets": { "vanilla": 0, "recommended": 1, "enhanced": 1 }
+    },
+    {
       "id": "MAIN.SkipIntro", "type": "bool", "default": 1,
       "label": "@Skip Intro", "description": "@MAIN.SkipIntro.description",
       "page": "game", "group": "@group.startup", "control": [ "switch", "cycler" ], "apply": "restart",
@@ -36,6 +42,13 @@
       "choices": [ { "value": 0, "label": "@MO_OFF" }, { "value": 1, "label": "@borders.letterbox" }, { "value": 2, "label": "@borders.pillarbox" }, { "value": 3, "label": "@borders.both" } ],
       "label": "@CutsceneBorders", "description": "@MISC.CutsceneBorders.description",
       "page": "game", "group": "@group.interface", "control": [ "cycler", "dropdown" ]
+    },
+    {
+      "id": "MAIN.HudAspectRatioConstraint", "type": "string", "default": "Auto",
+      "special": [ { "value": "Auto", "label": "@hudaspect.auto" } ],
+      "suggestions": [ { "value": "4:3" }, { "value": "16:9" }, { "value": "21:9" }, { "value": "32:9" } ],
+      "label": "@hudaspect", "description": "@hudaspect.description",
+      "page": "game", "group": "@group.interface", "control": [ "cycler", "text" ]
     },
     {
       "id": "MISC.TransparentMapMenu", "type": "bool", "default": 0,
@@ -67,6 +80,13 @@
       "id": "MISC.TimedEvents", "type": "bool", "default": 1,
       "label": "@Timed Events", "description": "@MISC.TimedEvents.description",
       "page": "game", "group": "@group.extras", "control": [ "switch", "cycler" ]
+    },
+    {
+      "id": "MISC.PopulationVariety", "type": "choice", "default": 1,
+      "choices": [ { "value": 0, "label": "@variety.original" }, { "value": 1, "label": "@MO_HIGH" }, { "value": 2, "label": "@MO_VHIGH" } ],
+      "label": "@MISC.PopulationVariety", "description": "@MISC.PopulationVariety.description",
+      "page": "game", "group": "@group.extras", "control": [ "cycler", "dropdown" ],
+      "presets": { "vanilla": 0, "recommended": 1, "enhanced": 2 }
     },
     {
       "id": "UPDATE.CheckForUpdates", "type": "bool", "default": 0,
@@ -268,6 +288,12 @@
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
     },
     {
+      "id": "MISC.GuidedLadderCamera", "type": "bool", "default": 0,
+      "label": "@MISC.GuidedLadderCamera", "description": "@MISC.GuidedLadderCamera.description",
+      "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ],
+      "presets": { "vanilla": 0, "recommended": 0, "enhanced": 1 }
+    },
+    {
       "id": "MISC.StuntJumpCamera", "type": "bool", "default": 1,
       "label": "@Stunt Jump Cam", "description": "@MISC.StuntJumpCamera.description",
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
@@ -352,11 +378,6 @@
       "page": "gamepad", "control": [ "slider" ]
     },
     {
-      "id": "MAIN.ConsoleControllerAiming", "type": "bool", "default": 1,
-      "label": "@MAIN.ConsoleControllerAiming", "description": "@MAIN.ConsoleControllerAiming.description",
-      "page": "gamepad", "group": "@group.camera", "control": [ "switch", "cycler" ], "visibility": "editor", "apply": "restart"
-    },
-    {
       "id": "MISC.AutoCenterCamera", "type": "bool", "default": 1,
       "label": "@Auto Center Cam", "description": "@MISC.AutoCenterCamera.description",
       "page": "gamepad", "group": "@group.camera", "control": [ "switch", "cycler" ]
@@ -386,12 +407,6 @@
       "id": "MISC.AltDialogue", "type": "bool", "default": 0,
       "label": "@Alt. Dialogues", "description": "@MISC.AltDialogue.description",
       "page": "audio", "control": [ "switch", "cycler" ]
-    },
-    {
-      "id": "MAIN.OverlayHotkey", "type": "choice", "default": 121,
-      "choices": [ { "value": 112, "label": "Ctrl+F1" }, { "value": 113, "label": "Ctrl+F2" }, { "value": 114, "label": "Ctrl+F3" }, { "value": 115, "label": "Ctrl+F4" }, { "value": 116, "label": "Ctrl+F5" }, { "value": 117, "label": "Ctrl+F6" }, { "value": 118, "label": "Ctrl+F7" }, { "value": 119, "label": "Ctrl+F8" }, { "value": 120, "label": "Ctrl+F9" }, { "value": 121, "label": "Ctrl+F10" }, { "value": 122, "label": "Ctrl+F11" }, { "value": 123, "label": "Ctrl+F12" }, { "value": 45, "label": "Ctrl+Insert" }, { "value": 36, "label": "Ctrl+Home" }, { "value": 33, "label": "Ctrl+Page Up" }, { "value": 34, "label": "Ctrl+Page Down" }, { "value": 35, "label": "Ctrl+End" }, { "value": 46, "label": "Ctrl+Delete" }, { "value": 19, "label": "Ctrl+Pause" }, { "value": 145, "label": "Ctrl+Scroll Lock" }, { "value": 192, "label": "Ctrl+` (grave)" } ],
-      "label": "Overlay hotkey", "description": "Opens the in-game settings overlay (Ctrl held with the key). Back + Start on a controller also opens it.",
-      "page": "advanced", "group": "@group.main", "control": [ "dropdown" ], "visibility": "editor"
     },
     {
       "id": "MAIN.RecoilFix", "type": "bool", "default": 1,
@@ -513,7 +528,7 @@
     },
     {
       "id": "MISC.FixHelicopterSearchlights", "type": "choice", "default": 1,
-      "choices": [ { "value": 0, "label": "Off (may flicker)" }, { "value": 1, "label": "One at a time (up to 10 s)" }, { "value": 2, "label": "All independently" } ],
+      "choices": [ { "value": 0, "label": "Off (may flicker)" }, { "value": 1, "label": "One at a time" }, { "value": 2, "label": "All independently" } ],
       "label": "@MISC.FixHelicopterSearchlights", "description": "@MISC.FixHelicopterSearchlights.description",
       "page": "advanced", "group": "@group.misc", "control": [ "cycler", "dropdown" ], "visibility": "editor", "apply": "restart"
     },

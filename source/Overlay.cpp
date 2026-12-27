@@ -1,18 +1,22 @@
 #include <common.hxx>
+#ifdef ASI_OVERLAY
 #include <Commctrl.h>
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #include <Xinput.h>
 #include "OverlayInput.hpp"
 #include <overlay/OverlayD3D9.hpp>
+#include <overlay/Debug.hpp>
+#include <overlay/shaders/Page.hpp>
 #include <upscaler/graphics_api.h>
 
 import common;
 import settings;
 
-// In-game settings overlay (Ctrl+F10 / Back + Start), the hub-style editor of every loaded plugin's ASI Settings, including
-// Advanced settings. The game's own Fusion Fix menu stays the regular menu. Library: the overlay of FusionFixUtils
-// (external/FusionFixUtils/overlay); adapter structure as in Max Payne 3 Fusion Fix (same RAGE input paths).
+// In-game settings overlay (Ctrl+F10 / Back + Start), Debug builds only: the hub-style editor of every loaded plugin's
+// ASI Settings, including Advanced settings. The game's own Fusion Fix menu stays the regular menu. Library: the overlay
+// of FusionFixUtils (external/FusionFixUtils/overlay); adapter structure as in Max Payne 3 Fusion Fix (same RAGE input
+// paths).
 namespace GTAIVOverlay
 {
     namespace
@@ -33,6 +37,7 @@ namespace GTAIVOverlay
         using GetPad = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
         std::atomic<GetPad> getPad = nullptr;
         std::atomic<DWORD> activePad = 0;
+        std::atomic<bool> padConnected = false;
         void FeedPad(const XINPUT_GAMEPAD& pad);
         decltype(&GetProcAddress) resolveProc = GetProcAddress;
         decltype(&GetKeyboardState) keyboardState = GetKeyboardState;
@@ -49,6 +54,11 @@ namespace GTAIVOverlay
                 auto mouse = static_cast<const DIMOUSESTATE*>(data);
                 for (int i = 0; i < 3; ++i) overlay.MouseButton(i, (mouse->rgbButtons[i] & 0x80) != 0);
                 if (!bufferedMouse) overlay.MouseWheel(float(mouse->lZ) / WHEEL_DELTA);
+            }
+            if (SUCCEEDED(result) && data && asi_debug::FreeCamera::Active() && !overlay.IsOpen() && (size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2)))
+            {
+                auto mouse = static_cast<const DIMOUSESTATE*>(data);
+                asi_debug::FreeCamera::AddMouse(mouse->lX, mouse->lY);
             }
             if (SUCCEEDED(result) && data && BlocksInput() && (size == 256 || size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2))) memset(data, 0, size);
             return result;
@@ -106,6 +116,11 @@ namespace GTAIVOverlay
         {
             auto original = getPad.load();
             auto result = original ? original(index, state) : ERROR_DEVICE_NOT_CONNECTED;
+            if (result == ERROR_SUCCESS && !padConnected)
+            {
+                activePad = index;
+                padConnected = true;
+            }
             if (result == ERROR_SUCCESS && state && index == activePad) FeedPad(state->Gamepad);
             if (result == ERROR_SUCCESS && state && BlocksInput()) state->Gamepad = {};
             return result;
@@ -132,7 +147,11 @@ namespace GTAIVOverlay
         LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR)
         {
             LRESULT result = 0;
+            // Also a key released while the overlay is open: the camera would go on without it
+            if (message == WM_KEYUP || message == WM_SYSKEYUP) asi_debug::FreeCamera::Message(message, wp, lp);
             if (overlay.Message(hwnd, message, wp, lp, result)) return result;
+            // The mouse comes from DirectInput (DeviceState)
+            if (message != WM_INPUT && asi_debug::FreeCamera::Message(message, wp, lp)) return 0;
             if (message == WM_NCDESTROY)
             {
                 overlay.SetOpen(false);
@@ -162,17 +181,48 @@ namespace GTAIVOverlay
                 if (auto module = GetModuleHandleW(L"xinput1_3.dll"))
                     getPad = original = reinterpret_cast<GetPad>(GetProcAddress(module, "XInputGetState"));
             }
+            // Asking an empty slot searches for a device (about 0.15 ms): ask the pad in use each frame, and while none is
+            // connected one slot a second (the game's own reads of a connected pad find it sooner)
+            static DWORD nextSlot = 0, lastSearch = 0;
             XINPUT_STATE state{};
-            if (original) for (DWORD i = 0; i < 4; ++i) if (original(i, &state) == ERROR_SUCCESS) { activePad = i; break; }
+            if (original && padConnected && original(activePad, &state) != ERROR_SUCCESS)
+            {
+                padConnected = false;
+                state = {};
+            }
+            if (original && !padConnected && GetTickCount() - lastSearch >= 1000)
+            {
+                lastSearch = GetTickCount();
+                if (original(nextSlot, &state) == ERROR_SUCCESS)
+                {
+                    activePad = nextSlot;
+                    padConnected = true;
+                }
+                else
+                    state = {};
+                nextSlot = (nextSlot + 1) % 4;
+            }
             FeedPad(state.Gamepad);
         }
     }
 
-    bool BlocksInput() { return overlay.BlocksInput(); }
+    bool IsOpen() { return overlay.BlocksInput(); }
+
+    bool BlocksInput()
+    {
+        // The game would act on the keys that end the free camera: it reads nothing until they are released
+        static std::atomic<bool> flew = false;
+        if (asi_debug::FreeCamera::BlocksGameInput())
+            flew = true;
+        else if (flew && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(asi_debug::FreeCamera::hotkey) & 0x8000))
+            flew = false;
+        return flew || overlay.BlocksInput();
+    }
 
     void AttachWindow(HWND window)
     {
         if (window && attachedWindow != window && SetWindowSubclass(window, WindowProc, subclassId, 0)) attachedWindow = window;
+        asi_debug::FreeCamera::window = attachedWindow;
     }
 
     namespace
@@ -194,6 +244,8 @@ namespace GTAIVOverlay
                     ui.Value("Graphics API asked for", std::string(FusionFixGraphicsApi::Name(graphics.requested)) + ": " + graphics.why);
                 if (graphics.dxvk == FusionFixGraphicsApi::DxvkFile::Known || graphics.dxvk == FusionFixGraphicsApi::DxvkFile::Custom)
                     ui.Value("DXVK (vulkan.dll)", graphics.dxvk == FusionFixGraphicsApi::DxvkFile::Known ? "FusionFixHub's build" : "own build");
+                if (graphics.systemDxvk)
+                    ui.Value("DXVK", "the system's (Wine)");
                 if (graphics.driverLoaded)
                 {
                     char caps[16];
@@ -216,17 +268,22 @@ namespace GTAIVOverlay
                 ui.Value("Resolution", resolution, "The back buffer's size");
             });
         }
+
+        void AttachShaders(IDirect3DDevice9* device, bool frame)
+        {
+            asi_overlay::shaders::Attach<IDirect3DVertexShader9*, IDirect3DPixelShader9*>(device, true, frame);
+        }
     }
 
     void Present(IDirect3DDevice9* device)
     {
         if (!device) return;
         lastDevice = device;
-        overlay.hotkey = SettingsPlugin().Int("MAIN.OverlayHotkey");
         auto language = FusionFixSettings.Get("PREF_CURRENT_LANGUAGE");
         overlay.fallbackLanguage = languages[language >= 0 && language < int32_t(std::size(languages)) ? language : 0];
         overlay.pretransformed = true; // GTA IV: fixed-function T&L outputs black, see OverlayD3D9.hpp
         PollPad();
+        AttachShaders(device, true);
         overlay.Present(device, host);
     }
 
@@ -238,6 +295,27 @@ namespace GTAIVOverlay
             FusionFix::onInitEvent() += []
             {
                 RegisterDebugPages();
+
+                // The shader page lists what is created after this: the device was made just now, and its first swap chain is
+                // asked for next
+                auto pattern = hook::pattern("68 ? ? ? ? 8B 08 6A 00 50 FF 51 38 85 C0");
+                if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+                {
+                    static auto DeviceCreatedHook = safetyhook::create_mid(pattern.get(0).get<void>(5), [](SafetyHookContext& regs)
+                    {
+                        AttachShaders(reinterpret_cast<IDirect3DDevice9*>(regs.eax), false);
+                    });
+                }
+                else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                {
+                    pattern = hook::pattern("8B 51 38 68 ? ? ? ? 56 68 ? ? ? ? FF D2 85 C0");
+                    static auto device = *pattern.get_first<IDirect3DDevice9*>(10);
+                    static auto DeviceCreatedHook = safetyhook::create_mid(pattern.get_first(), [](SafetyHookContext& regs)
+                    {
+                        AttachShaders(device, false);
+                    });
+                }
+
                 GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                     reinterpret_cast<LPCWSTR>(&Present), &host);
                 auto originals = IATHook::Replace(GetModuleHandleW(nullptr), "DINPUT8.DLL", std::forward_as_tuple("DirectInput8Create", DirectInputCreate));
@@ -284,3 +362,4 @@ namespace GTAIVOverlay
         }
     } adapter;
 }
+#endif

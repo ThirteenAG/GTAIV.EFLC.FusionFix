@@ -58,6 +58,78 @@ namespace CCamSys
     GameRef<uint8_t> bCameraPlayerMotionBlurMask;
 }
 
+namespace DrawListEnd
+{
+    // The render thread runs a draw list until a command with the 14-bit id of the list's end command. A list of more
+    // than 16383 commands repeats ids (the reflection list gets there in dense areas), so it stopped early and skipped
+    // the rest: the reflection's forced paraboloid technique stayed on and the next shadow draw crashed in
+    // grmShader::Bind. Only the end command itself ends a list.
+    uintptr_t pEndDrawListVTable = 0;
+    uintptr_t pNextCommand = 0;
+    uintptr_t pListEnd = 0;
+
+    // 1.2.0.x: the command in edi, the end id in ebx
+    __declspec(naked) void IsListEnd()
+    {
+        __asm
+        {
+            mov     eax, [edi]
+            cmp     eax, pEndDrawListVTable
+            jne     next
+            mov     eax, [edi + 4]
+            and     eax, 0x3FFF
+            cmp     ebx, eax
+            jne     next
+            jmp     dword ptr [pListEnd]
+        next:
+            jmp     dword ptr [pNextCommand]
+        }
+    }
+
+    // 1.0.7.0 - 1.1.3.0: the command in esi
+    __declspec(naked) void IsListEndLegacy()
+    {
+        __asm
+        {
+            mov     ecx, [esi]
+            cmp     ecx, pEndDrawListVTable
+            jne     next
+            mov     ecx, [esi + 4]
+            and     ecx, 0x3FFF
+            cmp     ebx, ecx
+            jne     next
+            jmp     dword ptr [pListEnd]
+        next:
+            jmp     dword ptr [pNextCommand]
+        }
+    }
+
+    void Install()
+    {
+        // CEndDrawListDC constructor
+        auto pattern = hook::pattern("C7 06 ? ? ? ? E8 ? ? ? ? 8B C6 C7 05 ? ? ? ? 01 00 00 00");
+        pEndDrawListVTable = *pattern.get_first<uintptr_t>(2);
+
+        // The draw list loop, after each command: id & 0x3FFF, compare with the end id, loop
+        pattern = hook::pattern("FF 50 04 8B 47 04 25 FF 3F 00 00 3B D8 75");
+        if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+        {
+            pNextCommand = resolve_next_displacement(pattern.get_first(13)).value();
+            pListEnd = uintptr_t(pattern.get_first(15));
+            injector::MakeNOP(pattern.get_first(3), 12, true);
+            injector::MakeJMP(pattern.get_first(3), IsListEnd, true);
+        }
+        else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+        {
+            pattern = hook::pattern("FF D0 8B 4E 04 81 E1 FF 3F 00 00 3B D9 75");
+            pNextCommand = resolve_next_displacement(pattern.get_first(13)).value();
+            pListEnd = uintptr_t(pattern.get_first(15));
+            injector::MakeNOP(pattern.get_first(2), 13, true);
+            injector::MakeJMP(pattern.get_first(2), IsListEndLegacy, true);
+        }
+    }
+}
+
 uint32_t nRadarZoomDelay = 0;
 
 namespace CRadarNY
@@ -102,51 +174,73 @@ namespace CRadarNY
 
 namespace CHeli
 {
-    static inline uint32_t* dword_1670CD0 = nullptr; // Light's last drawn frame
-    static inline void* pActiveSearchlight = nullptr; // Pointer to the helicopter that draws the light
-    static inline uint32_t SearchlightLockTime = 0; // Timestamp of when the lock expires
+    static uint32_t* lastSearchlightFrame;
 
-    SafetyHookInline shPreRender2 = {};
-    void __fastcall PreRender2(void* _this, void* edx)
+    // Local view of the entity array traversed by CRenderer::PreRenderEntities.
+    struct PreRenderList
     {
-        // Check if a searchlight is active
-        if (*(int8_t*)((uintptr_t)_this + 8044) != 0 && *(float*)((uintptr_t)_this + 8036) > 0.0f && *(int8_t*)((uintptr_t)_this + 8240) == 0)
+        uintptr_t* entities;
+        uint16_t count;
+    };
+    static PreRenderList* preRenderList;
+    static bool legacy;
+
+    static uintptr_t SelectSearchlight(uintptr_t heli, uintptr_t previous)
+    {
+        uintptr_t best = 0;
+        float bestDistance = 0.0f;
+        const auto vtable = *(uintptr_t*)heli;
+        for (int i = 0; i < preRenderList->count; ++i)
         {
-            uint32_t CurrentTime = *CTimer::m_snTimeInMilliseconds;
+            auto vehicle = preRenderList->entities[i];
+            if (!vehicle || *(uintptr_t*)vehicle != vtable)
+                continue;
 
-            // A helicopter can acquire the lock if:
-            // - No one has it (pActiveSearchlight is nullptr)
-            // - This helicopter already has it
-            // - The lock from another helicopter has expired
-            if (pActiveSearchlight == nullptr || pActiveSearchlight == _this || CurrentTime > SearchlightLockTime)
+            // The vehicle status and engine checks of CHeli::PreRender2, then the searchlight that
+            // CHeli::ProcessSearchLight updates: aim point, strength (+0x0C), on (+0x14) and beam
+            // blocked (+0xD8). A blocked beam doesn't draw, so only lit, unobstructed searchlights compete.
+            // Legacy CVehicle has 0x50 extra bytes before these fields.
+            auto target = vehicle + (legacy ? 0x1FA8 : 0x1F58);
+            if ((*(uint32_t*)(vehicle + 0x28) & 0x7C00) == 0xC00 || !(*(uint8_t*)(vehicle + (legacy ? 0xF64 : 0xF14)) & 8) ||
+                !*(uint8_t*)(target + 0x14) || *(float*)(target + 0xC) <= 0.0f || *(uint8_t*)(target + 0xD8))
+                continue;
+
+            auto matrix = *(uintptr_t*)(vehicle + 0x20);
+            if (!matrix)
+                continue;
+
+            auto distance = (*(rage::Vector3*)target - *(rage::Vector3*)(matrix + 0x30)).Magnitude();
+            // Keep the previous owner until another helicopter is 30% closer to its target.
+            // Break exact ties by address so a change in render order cannot switch the beam.
+            if (vehicle == previous)
+                distance *= 0.7f;
+
+            if (!best || distance < bestDistance || (distance == bestDistance && vehicle < best))
             {
-                // This helicopter gets the lock.
-                pActiveSearchlight = _this;
-
-                // Lock for maximum 10 seconds
-                SearchlightLockTime = CurrentTime + 10000;
-
-                // To allow the original function to draw the light, we make sure its "once-per-frame" check will pass.
-                // We do this by setting the "last drawn frame" dword to something different than the current frame counter.
-                *dword_1670CD0 = *CTimer::m_frameCount - 1;
-            }
-            else
-            {
-                // Another helicopter has the lock and it's not expired.
-                // To prevent the original function from drawing, we make its "once-per-frame" check fail by setting the variables to be equal.
-                *dword_1670CD0 = *CTimer::m_frameCount;
+                best = vehicle;
+                bestDistance = distance;
             }
         }
-        else
+        return best;
+    }
+
+    void OnPreRender2(SafetyHookContext& regs)
+    {
+        static uint32_t lastFrame = UINT32_MAX;
+        static uintptr_t owner = 0;
+        auto frame = *CTimer::m_frameCount;
+        if (lastFrame != frame)
         {
-            // If this helicopter's light is off and it owned the lock, release it
-            if (pActiveSearchlight == _this)
-            {
-                pActiveSearchlight = nullptr;
-            }
+            // CDynamicEntity::PreRender can call CHeli::PreRender2 immediately, before the deferred
+            // pass in CRenderer::PreRenderEntities. Pick once at the first call, with the helicopter
+            // in ECX, and only carry priority over from the immediately preceding frame.
+            owner = SelectSearchlight(regs.ecx, frame - lastFrame == 1 ? owner : 0);
+            lastFrame = frame;
         }
 
-        shPreRender2.unsafe_fastcall(_this, edx);
+        // The game skips the beam and projector if the frame matches. Leave the frame open
+        // for the selected helicopter and mark it taken for every other one.
+        *lastSearchlightFrame = regs.ecx == owner ? frame - 1 : frame;
     }
 }
 
@@ -287,23 +381,6 @@ namespace CWater
         static auto DeferBufferFlipHook = safetyhook::create_mid(pStore, DeferBufferFlip);
         if (!DeferBufferFlipHook)
             (void)CommitBufferFlipHook.disable();
-    }
-}
-
-namespace CTaskManager
-{
-    uintptr_t (__thiscall* FindActiveTaskByType)(uintptr_t taskManager, int type);
-
-    void Init()
-    {
-        auto pattern = hook::pattern("68 19 04 00 00 83 C1 44 E8 ? ? ? ? 80");
-        if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-            FindActiveTaskByType = (decltype(FindActiveTaskByType))injector::GetBranchDestination(pattern.get_first(8)).as_int();
-        else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-        {
-            pattern = hook::pattern("55 56 57 33 FF 8B E9 33 C0 8D A4 24 00 00 00 00 39 7C 85 00");
-            FindActiveTaskByType = (decltype(FindActiveTaskByType))pattern.get_first(0);
-        }
     }
 }
 
@@ -533,8 +610,9 @@ namespace CameraAutoCenter
 // get their lights processed after the game's own pass.
 namespace FixtureLights
 {
-    // The game's 35 units, plus how far the camera may move between two searches
-    constexpr float SearchRange = 60.0f;
+    constexpr float LightRange = 35.0f; // CEntity::ProcessLightsForEntity's offscreen allowance
+    constexpr float SearchMargin = 25.0f; // Camera travel between searches
+    constexpr float SearchRange = LightRange + SearchMargin;
     constexpr uint32_t SearchFrames = 15;
 
     struct Fixture
@@ -545,36 +623,108 @@ namespace FixtureLights
         bool processed;
     };
     std::vector<Fixture> fixtures; // Sorted by entity
-    uint32_t lastSearch = 0;
+    int32_t searchPosition = 0;
 
     float* pCameraPosition = nullptr;
 
-    bool IsNear(uintptr_t entity)
+    uintptr_t (__thiscall* CBaseModelInfo__Get2dEffect)(uintptr_t, int32_t) = nullptr;
+    void (__thiscall* CEntity__TransformIntoWorldSpace)(uintptr_t, float*, const float*) = nullptr;
+
+    bool IsNear(const float* position, float range)
     {
-        auto matrix = *(uintptr_t*)(entity + 0x20);
-        auto position = (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
         auto dx = position[0] - pCameraPosition[0], dy = position[1] - pCameraPosition[1], dz = position[2] - pCameraPosition[2];
-        return dx * dx + dy * dy + dz * dz < SearchRange * SearchRange;
+        return dx * dx + dy * dy + dz * dz <= range * range;
     }
 
-    // Lampposts are objects, or dummy objects before they become objects; other fixtures are part of the map
+    // A building's origin can be well outside the light pool. Apply the same allowance at each fixed
+    // light, also keeping the light while the camera is inside its radius. The game still tests the
+    // individual lights against the view and applies their time, room and distance fades.
+    bool HasNearbyLight(uintptr_t entity, uintptr_t model, uint32_t count, float margin)
+    {
+        for (uint32_t i = 0; i < count; i++)
+        {
+            auto effect = CBaseModelInfo__Get2dEffect(model, i);
+            if (!effect)
+                continue;
+            auto vtable = *(uintptr_t**)effect;
+            auto GetType = (uint8_t (__thiscall*)(uintptr_t))vtable[1];
+            auto GetLight = (uint8_t* (__thiscall*)(uintptr_t))vtable[3]; // Non-const C2dEffect::GetLight
+            if (GetType(effect) != 0) // CLightAttr
+                continue;
+            auto attributes = GetLight(effect);
+            if (!attributes)
+                continue;
+
+            // Unbound (-1) and root (0) lights use the fixture's pose for the proximity test.
+            // Leave articulated lights to the game's bone handling.
+            auto bone = *(int32_t*)(attributes + 104); // CLightAttr bone tag
+            if (bone != -1 && bone != 0)
+                continue;
+
+            auto offset = (const float*)(effect + 4); // C2dEffect position
+            alignas(16) float local[4] = { offset[0], offset[1], offset[2] }, world[4];
+            CEntity__TransformIntoWorldSpace(entity, world, local);
+            if (IsNear(world, std::max(LightRange, *(float*)(attributes + 56)) + margin)) // CLightAttr falloff
+                return true;
+        }
+        return false;
+    }
+
+    // Lampposts are objects, or dummy objects before they become objects; other fixtures are part of the map. The pools
+    // hold tens of thousands of slots: each frame searches the next part of them, all of them every SearchFrames frames
     void Search()
     {
-        fixtures.clear();
-        for (auto pool : { CObject::GetObjectsPool(), *EntityLights::pDummyPool, *EntityLights::pBuildingPool })
+        rage::fwPool<void*>* pools[] = { CObject::GetObjectsPool(), *EntityLights::pDummyPool, *EntityLights::pBuildingPool };
+        int32_t total = 0;
+        for (auto pool : pools)
+            total += pool ? pool->GetSize() : 0;
+        if (searchPosition >= total)
+            searchPosition = 0;
+        auto end = std::min(total, searchPosition + (total + int32_t(SearchFrames) - 1) / int32_t(SearchFrames));
+
+        // The part's earlier results, and those of pools that are gone
+        std::erase_if(fixtures, [&](const Fixture& fixture)
         {
-            for (int32_t i = 0; pool && i < pool->GetSize(); i++)
+            int32_t start = 0;
+            for (auto pool : pools)
+            {
+                if (fixture.pool == pool)
+                    return start + fixture.index >= searchPosition && start + fixture.index < end;
+                start += pool ? pool->GetSize() : 0;
+            }
+            return true;
+        });
+
+        bool found = false;
+        int32_t start = 0;
+        for (auto pool : pools)
+        {
+            auto size = pool ? pool->GetSize() : 0;
+            for (auto i = std::max(searchPosition - start, 0); i < size && start + i < end; i++)
             {
                 auto entity = (uintptr_t)pool->GetSlot(i);
-                if (entity && IsNear(entity))
+                if (!entity)
+                    continue;
+                auto matrix = *(uintptr_t*)(entity + 0x20);
+                auto position = (const float*)(matrix ? matrix + 0x30 : entity + 0x10);
+                auto nearOrigin = IsNear(position, SearchRange);
+                // Further away, only visible entities with exterior lights, the flags of EntityLights::GetLightFade
+                if (!nearOrigin && (!(*(uint32_t*)(entity + 0x28) & 0x10)
+                    || (*(uint32_t*)(entity + 0x24) & 0x8800000) != 0x800000))
+                    continue;
+                auto model = EntityLights::ModelInfo(entity);
+                auto count = model ? EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model) : 0;
+                if (count && (nearOrigin || HasNearbyLight(entity, model, count, SearchMargin)))
                 {
-                    auto modelInfo = EntityLights::ModelInfo(entity);
-                    if (modelInfo && EntityLights::CBaseModelInfo__GetNum2dEffects((void*)modelInfo) > 0)
-                        fixtures.push_back({ pool, i, entity, false });
+                    fixtures.push_back({ pool, i, entity, false });
+                    found = true;
                 }
             }
+            start += size;
         }
-        std::sort(fixtures.begin(), fixtures.end(), [](const Fixture& a, const Fixture& b) { return a.entity < b.entity; });
+        searchPosition = end;
+        if (found)
+            std::sort(fixtures.begin(), fixtures.end(), [](const Fixture& a, const Fixture& b) { return a.entity < b.entity; });
     }
 
     void NoteProcessed(uintptr_t entity)
@@ -601,12 +751,143 @@ namespace FixtureLights
                 Process(fixture.entity);
             fixture.processed = false;
         }
+        Search();
+    }
+}
 
-        if (*CTimer::m_frameCount - lastSearch >= SearchFrames)
+namespace OffscreenVehicleLights
+{
+    bool (__thiscall* CVehicle__GetVehicleLightsStatus)(uintptr_t) = nullptr;
+
+    bool ShouldProcess(uintptr_t vehicle)
+    {
+        // Legacy CVehicle has 0x50 extra bytes before the vehicle-specific fields.
+        auto fields = vehicle + (EntityLights::legacy ? 0x50 : 0);
+        auto type = *(uint32_t*)(fields + 0x1304);
+        if (type != VEHICLETYPE_AUTOMOBILE && type != VEHICLETYPE_BIKE)
+            return false;
+        auto matrix = *(uintptr_t*)(vehicle + 0x20);
+        auto render = *(uintptr_t*)(vehicle + 0x34);
+        if (!matrix || !render || !*(uintptr_t*)(render + 4) || !EntityLights::ModelInfo(vehicle))
+            return false;
+
+        // Keep nearby traffic's light state current. Between 20 and 50 metres only process active
+        // sources. DoVehicleLights still applies damage, distance fades and individual light culling.
+        auto position = (const float*)(matrix + 0x30);
+        if (!FixtureLights::IsNear(position, 50.0f) || (void*)vehicle == FindPlayerVehicle(0))
+            return false;
+        if (FixtureLights::IsNear(position, 20.0f))
+            return true;
+
+        auto lights = *(uint8_t*)(fields + 0x10C2) & 3; // 1 forces off, 2 forces on
+        if (lights == 2 || (*(uint8_t*)(fields + 0xF1E) & 0x20)) // Forced on or siren
+            return true;
+        if (!(*(uint8_t*)(fields + 0xF14) & 8)) // Engine off
+            return false;
+        if (*(uint32_t*)(fields + 0xF2C) > *CTimer::m_snTimeInMilliseconds || (*(uint8_t*)(fields + 0xF19) & 2))
+            return true;
+
+        // The stored light bit isn't updated while the vehicle is skipped.
+        return lights != 1 && ((*(uint8_t*)(fields + 0xF15) & 1) || CVehicle__GetVehicleLightsStatus(vehicle));
+    }
+}
+
+// TV videos are Bink movies that Bink decodes straight into the textures shown on the screen. The game gives Bink the
+// pointers from one lock of each texture when the movie opens; each frame it locks only the textures of the frame being
+// decoded and never hands Bink the new pointers. Bink also reads the previous frame, from textures that aren't locked.
+// That works only while a texture's pixels stay at one address: with -managed (Direct3D keeps the pixels) under DXVK
+// or wined3d, or with the texture copies of memory.ixx (mapped only while locked), Bink writes and reads memory that is
+// gone and the game crashes in binkw32 when a TV shows. Every frame's textures are locked while Bink decodes, and Bink
+// gets the pointers of these locks.
+namespace BinkFrameBuffers
+{
+    // BINKFRAMEBUFFERS: TotalFrames, YABufferWidth, YABufferHeight, cRcBBufferWidth, cRcBBufferHeight, FrameNum, then per
+    // frame the Y, cR, cB and A planes, each { Allocate, Buffer, BufferPitch }
+    constexpr ptrdiff_t TotalFramesOffset = 0x00;
+    constexpr ptrdiff_t FrameNumOffset = 0x14;
+    constexpr ptrdiff_t FramesOffset = 0x18;
+    constexpr ptrdiff_t FrameSize = 0x30;
+    constexpr ptrdiff_t PlaneSize = 0x0C;
+    constexpr int32_t nPlanes = 4;
+
+    // The movie: Bink handle, its frame buffers, the textures (4 per frame), their count, the lock of each texture
+    constexpr ptrdiff_t FrameBuffersOffset = 0x04;
+    constexpr ptrdiff_t TexturesOffset = 0x08;
+    constexpr ptrdiff_t LocksOffset = 0x10;
+    constexpr ptrdiff_t LockSize = 0x20;      // grcTextureLock: MipLevel, Base, Pitch, ...
+
+    ptrdiff_t LockSlot = 0;                   // grcTexture vtable: lock, unlock right after it
+    bool bLockTakesFlags = false;
+
+    std::vector<uint8_t> Locks;
+    std::vector<uintptr_t> Locked;
+
+    void* Texture(uintptr_t movie, int32_t index)
+    {
+        return reinterpret_cast<void**>(*reinterpret_cast<uintptr_t*>(movie + TexturesOffset))[index];
+    }
+
+    void Lock(void* texture, void* lock)
+    {
+        auto fn = (*reinterpret_cast<void***>(texture))[LockSlot];
+        if (bLockTakesFlags)
+            reinterpret_cast<bool(__thiscall*)(void*, int32_t, int32_t, void*, int32_t)>(fn)(texture, 0, 0, lock, 3);
+        else
+            reinterpret_cast<bool(__thiscall*)(void*, int32_t, int32_t, void*)>(fn)(texture, 0, 0, lock);
+    }
+
+    void Unlock(void* texture, void* lock)
+    {
+        auto fn = (*reinterpret_cast<void***>(texture))[LockSlot + 1];
+        reinterpret_cast<void(__thiscall*)(void*, void*)>(fn)(texture, lock);
+    }
+
+    // After the game locked the textures of the frame about to be decoded (into the movie's first 4 locks)
+    void LockAll(uintptr_t movie)
+    {
+        auto fb = *reinterpret_cast<uintptr_t*>(movie + FrameBuffersOffset);
+        auto nFrames = *reinterpret_cast<int32_t*>(fb + TotalFramesOffset);
+        auto next = *reinterpret_cast<int32_t*>(fb + FrameNumOffset) + 1;
+        if (next >= nFrames)
+            next = 0;
+
+        Locks.resize(size_t(nFrames) * nPlanes * LockSize);
+        Locked.clear();
+        for (int32_t frame = 0; frame < nFrames; frame++)
         {
-            lastSearch = *CTimer::m_frameCount;
-            Search();
+            for (int32_t plane = 0; plane < nPlanes; plane++)
+            {
+                auto texture = Texture(movie, frame * nPlanes + plane);
+                if (!texture)
+                    continue;
+
+                uint8_t* lock = nullptr;
+                if (frame == next)
+                    lock = reinterpret_cast<uint8_t*>(*reinterpret_cast<uintptr_t*>(movie + LocksOffset) + plane * LockSize);
+                else
+                {
+                    lock = &Locks[(frame * nPlanes + plane) * LockSize];
+                    std::fill_n(lock, LockSize, 0);
+                    Lock(texture, lock);
+                    Locked.push_back(frame * nPlanes + plane);
+                }
+
+                auto bink = fb + FramesOffset + frame * FrameSize + plane * PlaneSize;
+                if (*reinterpret_cast<int32_t*>(bink))
+                {
+                    *reinterpret_cast<uintptr_t*>(bink + 4) = *reinterpret_cast<uintptr_t*>(lock + 4);
+                    *reinterpret_cast<uint32_t*>(bink + 8) = *reinterpret_cast<uint32_t*>(lock + 8);
+                }
+            }
         }
+    }
+
+    // After the game unlocked its textures
+    void UnlockAll(uintptr_t movie)
+    {
+        for (auto index : Locked)
+            Unlock(Texture(movie, index), &Locks[index * LockSize]);
+        Locked.clear();
     }
 }
 
@@ -638,6 +919,38 @@ namespace AudioSubmixLocks
     }
 }
 
+namespace VehicleHorn
+{
+    bool (__thiscall* GetHornState)(uintptr_t audioEntity) = nullptr;
+
+    bool __fastcall GetHornStateUnlessWrecked(uintptr_t audioEntity)
+    {
+        constexpr ptrdiff_t VehicleOffset = 0x820; // audVehicleAudioEntity
+        constexpr ptrdiff_t StatusOffset = 0x28;   // CEntity
+        constexpr uint32_t StatusMask = 0x7C00;    // status, bits 10-14
+        constexpr uint32_t Wrecked = 3 << 10;
+
+        auto vehicle = *reinterpret_cast<const uintptr_t*>(audioEntity + VehicleOffset);
+        auto status = *reinterpret_cast<const uint32_t*>(vehicle + StatusOffset) & StatusMask;
+        return status != Wrecked && GetHornState(audioEntity);
+    }
+
+    void Install()
+    {
+        // audVehicleAudioEntity::UpdateHornAndSiren calls GetHornState for fresh requests. Replay can use the cached state.
+        void* call = nullptr;
+        auto pattern = hook::pattern("8B CF E8 ? ? ? ? 8A C8 88 8F 41 0B 00 00 EB ? 8A 8F 41 0B 00 00");
+        if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+            call = pattern.get_first(2);
+        else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+            call = hook::get_pattern("8B CE E8 ? ? ? ? 88 86 41 0B 00 00 EB 06 8A 86 41 0B 00 00", 2);
+
+        // The native update calls rage::audSound::StopAndForget when a held horn's request goes false.
+        GetHornState = (decltype(GetHornState))injector::GetBranchDestination(call).as_int();
+        injector::MakeCALL(call, GetHornStateUnlessWrecked, true);
+    }
+}
+
 class Fixes
 {
 public:
@@ -645,6 +958,8 @@ public:
     {
         FusionFix::onInitEvent() += []()
         {
+            DrawListEnd::Install();
+
             auto pattern = hook::pattern("83 EC 08 53 55 8B D9 56 57 8D 83 5C 04 00 00 50 8D 4C 24 14 E8 ? ? ? ? 83 BB 48 04 00 00 08");
             if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
             {
@@ -653,10 +968,48 @@ public:
                 pattern = hook::pattern("83 EC 08 53 8B 5C 24 14 55 56 8B F1 57 80 BE 59 04 00 00 00");
                 AudioSubmixLocks::shMix = safetyhook::create_inline(pattern.get_first(0), AudioSubmixLocks::Mix);
             }
+
+            // Bink frame buffers: the game's lock call in its per-frame loop gives the vtable slot and the arguments
+            pattern = hook::pattern("8B 11 6A 03 03 C7 50 6A 00 6A 00 FF 52 4C");
+            if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+            {
+                BinkFrameBuffers::LockSlot = 0x4C / 4;
+                BinkFrameBuffers::bLockTakesFlags = true;
+            }
+            else
+            {
+                pattern = hook::pattern("8B 40 4C 6A 03 03 D7 52 6A 00 6A 00 FF D0");
+                if (!pattern.empty()) // 1.0.8.0, 1.1.3.0
+                {
+                    BinkFrameBuffers::LockSlot = 0x4C / 4;
+                    BinkFrameBuffers::bLockTakesFlags = true;
+                }
+                else // 1.0.7.0, 1.1.2.0
+                {
+                    pattern = hook::pattern("8B 40 48 03 D7 52 6A 00 6A 00 FF D0");
+                    pattern.get_first(0);
+                    BinkFrameBuffers::LockSlot = 0x48 / 4;
+                    BinkFrameBuffers::bLockTakesFlags = false;
+                }
+            }
+
+            // Movie in esi: after the lock loop, before BinkDoFrame; after the unlock loop
+            pattern = find_pattern("81 FF 80 00 00 00 7C ? FF 36 8B 3D", "81 FF 80 00 00 00 7C ? 8B 0E 8B 3D");
+            static auto BinkLockHook = safetyhook::create_mid(pattern.get_first(8), [](SafetyHookContext& regs)
+            {
+                BinkFrameBuffers::LockAll(regs.esi);
+            });
+            pattern = hook::pattern("81 FF 80 00 00 00 7C ? 5F 5D C6 46 60 01");
+            static auto BinkUnlockHook = safetyhook::create_mid(pattern.get_first(8), [](SafetyHookContext& regs)
+            {
+                BinkFrameBuffers::UnlockAll(regs.esi);
+            });
         };
 
         FusionFix::onInitEventAsync() += []()
         {
+            VehicleHorn::Install();
+
             SettingsReader reader;
 
             // [MAIN]
@@ -862,7 +1215,6 @@ public:
                 }
             }
 
-            CTaskManager::Init();
             LadderTopMount::Init();
 
             // Camera centering delay/turn speed
@@ -1337,43 +1689,32 @@ public:
                     injector::WriteMemory(pattern.count(2).get(i).get<void>(2), &CCamSys::bPlayerMotionBlurMask, true);
             }
 
-            // Fix helicopter searchlights fighting each other when two police helicopters are active on the scene
-            // Note: There are more than one approaches available here for tackling this problem, and many speculations as to why its a problem on PC.
-            //       Technically, there is nothing in the code different between platforms that would make this problematic on PC.
-            //       One plausible theory is that Helicopters might get closer to each other on PC, thus there is a higher chance that they'd both want a shot at the light at the same time.
-            //       The Xbox debug build is also interesting, because it seems like it doesn't try to block the searchlights to one specific helicopter judging by the code.
-            //       Instead, the code should allow both helicopters to set a light independently on the player.
-            //       So we provide a workaround to the problem which should be more defensive and only allow one helicopter to show a light, like originally intended.
-            //       And an option to disable the "limit" altogether, like the almost final build of the game. The downside in this case would be consuming another space in the lights' atlas and the night shadows' atlas (If those are enabled).
+            // Fix police helicopter searchlights flickering when several helicopters follow the player.
+            // CHeli::PreRender2 lets the first eligible helicopter claim the searchlight for the frame, and the
+            // pre-render order can change every frame, so two helicopters can alternate.
+            // One at a time keeps the beam on the helicopter nearest its target, favoring the previous owner.
+            // All independently drops the shared frame check, as in the Xbox 360 bankrelease build; each extra
+            // helicopter then takes another light and night shadow slot.
+            if (bFixHelicopterSearchlights)
             {
-                if (bFixHelicopterSearchlights == 1)
-                {
-                    auto pattern = hook::pattern("8B 0D ? ? ? ? 84 C0 8B 47");
-                    if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-                    {
-                        CHeli::dword_1670CD0 = *pattern.get_first<uint32_t*>(2);
-                    }
-                    else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                    {
-                        pattern = hook::pattern("A3 ? ? ? ? F3 0F 10 86 ? ? ? ? 0F BF 4E");
-                        CHeli::dword_1670CD0 = *pattern.get_first<uint32_t*>(1);
-                    }
+                auto gate = hook::pattern("A1 ? ? ? ? 3B 05 ? ? ? ? 0F 84 ? ? ? ? E8 ? ? ? ? F3 0F 10 87");
+                CHeli::legacy = gate.empty();
+                if (CHeli::legacy) // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                    gate = hook::pattern("8B 15 ? ? ? ? 3B 15 ? ? ? ? 0F 84 ? ? ? ? E8");
 
-                    pattern = find_pattern("55 8B EC 83 E4 ? 81 EC ? ? ? ? 57 8B F9", "55 8B EC 83 E4 ? 81 EC ? ? ? ? 56 57 8B F1 E8 ? ? ? ? 8B 46");
-                    CHeli::shPreRender2 = safetyhook::create_inline(pattern.get_first(0), CHeli::PreRender2);
-                }
-                else if (bFixHelicopterSearchlights == 2)
+                if (bFixHelicopterSearchlights == 2)
+                    injector::MakeNOP(gate.get_first(0), CHeli::legacy ? 18 : 17, true);
+                else
                 {
-                    auto pattern = hook::pattern("A1 ? ? ? ? 3B 05 ? ? ? ? 0F 84 ? ? ? ? E8 ? ? ? ? F3 0F 10 87");
-                    if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-                    {
-                        injector::MakeNOP(pattern.get_first(0), 17, true);
-                    }
-                    else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                    {
-                        pattern = hook::pattern("8B 15 ? ? ? ? 3B 15 ? ? ? ? 0F 84 ? ? ? ? E8");
-                        injector::MakeNOP(pattern.get_first(0), 18, true);
-                    }
+                    auto preRenderEntities = hook::pattern(CHeli::legacy
+                        ? "A1 ? ? ? ? 8B 0C B8 8B 11 8B 82 CC 00 00 00 FF D0 83 C7 01 3B FB"
+                        : "A1 ? ? ? ? 8B 0C B0 8B 01 FF 90 CC 00 00 00 8B 45 F8 46 3B F7");
+                    auto preRender2 = hook::pattern(CHeli::legacy
+                        ? "55 8B EC 83 E4 ? 81 EC ? ? ? ? 56 57 8B F1 E8 ? ? ? ? 8B 46"
+                        : "55 8B EC 83 E4 ? 81 EC ? ? ? ? 57 8B F9");
+                    CHeli::lastSearchlightFrame = *gate.get_first<uint32_t*>(CHeli::legacy ? 2 : 1);
+                    CHeli::preRenderList = *preRenderEntities.get_first<CHeli::PreRenderList*>(1);
+                    static auto PreRender2Hook = safetyhook::create_mid(preRender2.get_first(0), CHeli::OnPreRender2);
                 }
             }
 
@@ -1588,25 +1929,73 @@ public:
 
             // Keep the lights of fixtures just out of view
             {
-                auto pattern = hook::pattern("55 8B EC 83 E4 F0 81 EC 08 01 00 00 56 8B F1 57 8B 4E 24 F7 C1 00 01 00 00 0F 85");
-                if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+                using namespace FixtureLights;
+                const bool legacy = EntityLights::legacy;
+                auto processLights = (uint8_t*)EntityLights::CEntity__ProcessLightsForEntity;
+                // The camera position CEntity::ProcessLightsForEntity measures the light distance from
+                pCameraPosition = *(float**)(processLights + (legacy ? 0x5B : 0x75));
+
+                auto effect = hook::pattern(legacy
+                    ? "53 8B CE E8 ? ? ? ? 8B F0 F3 0F 10 46 04 8B D3 83 E2 07"
+                    : "8B 4C 24 2C 57 E8 ? ? ? ? 8B 4C 24 24 8B F8 83 E1 07");
+                auto transform = hook::pattern("8D ? 24 40 ? 8D 84 24 84 00 00 00 50 8B ? E8 ? ? ? ?");
+                CBaseModelInfo__Get2dEffect = (decltype(CBaseModelInfo__Get2dEffect))injector::GetBranchDestination(effect.get_first(legacy ? 3 : 5)).as_int();
+                CEntity__TransformIntoWorldSpace = (decltype(CEntity__TransformIntoWorldSpace))injector::GetBranchDestination(transform.get_first(15)).as_int();
+
+                // CEntity::ProcessLightsForEntity reaches this comparison only when the pre-render mask
+                // missed. Resume at the phase exclusion test, without changing the entity's visibility.
+                auto distance = hook::pattern(legacy
+                    ? "0F 2F 1D ? ? ? ? 0F 87 ? ? ? ? F6 C3 C0 74 0F 8B 47 0C F7 D0 23 C1 85 C2"
+                    : "0F 2F 15 ? ? ? ? 0F 87 ? ? ? ? F6 C1 C0 74 0F 8B 46 0C F7 D0 23 C2 85 C7");
+                static auto afterDistance = uintptr_t(distance.get_first(13));
+                static auto LightDistanceHook = safetyhook::create_mid(distance.get_first(), [](SafetyHookContext& regs)
                 {
-                    FixtureLights::pCameraPosition = *pattern.get_first<float*>(0x75);
+                    auto distanceSq = EntityLights::legacy ? regs.xmm3.f32[0] : regs.xmm2.f32[0];
+                    auto flags = EntityLights::legacy ? regs.ebx : regs.ecx;
+                    if (distanceSq <= LightRange * LightRange || (flags & 0x80000C0) || EntityLights::gatheringShadows)
+                        return;
+                    auto entity = EntityLights::legacy ? regs.edi : regs.esi;
+                    auto type = (*(uint32_t*)(entity + 0x28) >> 6) & 0xF;
+                    if (type != 1 && type != 4 && type != 5) // Buildings, objects and dummies
+                        return;
+                    auto model = EntityLights::ModelInfo(entity);
+                    if (model && HasNearbyLight(entity, model, EntityLights::CBaseModelInfo__GetNum2dEffects((void*)model), 0.0f))
+                        regs.eip = afterDistance;
+                });
 
-                    static auto ProcessLightsHook = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
-                    {
-                        if (!EntityLights::gatheringShadows)
-                            FixtureLights::NoteProcessed(regs.ecx);
-                    });
+                static auto ProcessLightsHook = safetyhook::create_mid(processLights, [](SafetyHookContext& regs)
+                {
+                    if (!EntityLights::gatheringShadows)
+                        FixtureLights::NoteProcessed(regs.ecx);
+                });
 
-                    // CVisualEffects::UpdateAfterPreRender: submit skipped fixtures before Coronas::Push publishes
-                    // and clears the list, so their coronas do not carry into the next frame.
-                    pattern = hook::pattern("84 C0 74 0D F3 0F 10 05 ? ? ? ? F3 0F 11 04 24 E8 ? ? ? ? 83 3D");
-                    static auto BeforeCoronaPushHook = safetyhook::create_mid(pattern.get_first(17), [](SafetyHookContext&)
-                    {
-                        FixtureLights::ProcessSkipped();
-                    });
-                }
+                // CVisualEffects::UpdateAfterPreRender: submit skipped fixtures before Coronas::Push publishes
+                // and clears the list, so their coronas do not carry into the next frame.
+                auto beforePush = hook::pattern("84 C0 74 0D F3 0F 10 05 ? ? ? ? F3 0F 11 04 24 E8 ? ? ? ? 83 3D");
+                static auto BeforeCoronaPushHook = safetyhook::create_mid(beforePush.get_first(17), [](SafetyHookContext&)
+                {
+                    FixtureLights::ProcessSkipped();
+                });
+            }
+
+            // CVehicle::DoVehicleLights tests the vehicle body before it even builds the beams. A car
+            // behind the camera can still light the road in front, including through a tunnel portal.
+            {
+                using namespace OffscreenVehicleLights;
+                auto visibility = hook::pattern(EntityLights::legacy
+                    ? "85 43 08 0F 84 ? ? ? ? A1 ? ? ? ? 3B 83 7C 0F 00 00 73 0C"
+                    : "85 46 08 0F 84 ? ? ? ? A1 ? ? ? ? 3B 86 2C 0F 00 00 73 0B");
+                auto status = hook::pattern(EntityLights::legacy
+                    ? "E8 ? ? ? ? 8A 8B 65 0F 00 00 8A D1 80 E2 01 3A C2"
+                    : "E8 ? ? ? ? 8A 96 15 0F 00 00 8A F2 8A E0 80 E6 01 3A E6");
+                CVehicle__GetVehicleLightsStatus = (decltype(CVehicle__GetVehicleLightsStatus))injector::GetBranchDestination(status.get_first()).as_int();
+                static auto afterVisibility = uintptr_t(visibility.get_first(9));
+                static auto VehicleLightVisibilityHook = safetyhook::create_mid(visibility.get_first(3), [](SafetyHookContext& regs)
+                {
+                    constexpr uint32_t FLAG_ZF = 1u << 6;
+                    if ((regs.eflags & FLAG_ZF) && !EntityLights::gatheringShadows && ShouldProcess(EntityLights::legacy ? regs.ebx : regs.esi))
+                        regs.eip = afterVisibility;
+                });
             }
         };
     }

@@ -77,6 +77,10 @@ public:
     static inline HMODULE Module{};
     static inline uint32_t Width{};
     static inline uint32_t Height{};
+    // The size of the game's targets: the temporal targets are made for it once a temporal mode is chosen
+    static inline uint32_t TargetWidth{};
+    static inline uint32_t TargetHeight{};
+    static inline bool Pending{};
     static inline uint32_t HistoryIndex{};
     struct Target
     {
@@ -270,7 +274,7 @@ public:
             Antialiasing::detail::SafeRelease(target->Surface);
             if (target->Game)
             {
-                rage::grcTextureFactoryPC::RTCache.erase((*target)->mName);
+                rage::grcTextureFactoryPC::RemoveRTByName((*target)->mName);
                 (*target)->Destroy();
                 *target = {};
             }
@@ -287,8 +291,24 @@ public:
         DepthFrame = ResolvedFrame = 0;
     }
 
+    static bool Chosen()
+    {
+        static auto aa = FusionFixSettings.GetRef("PREF_ANTIALIASING");
+        return aa && TemporalAA::IsTemporalAntialiasing(aa->get());
+    }
+
     static void CreateResources(uint32_t width, uint32_t height)
     {
+        TargetWidth = width;
+        TargetHeight = height;
+        // Without a temporal mode nothing is made and no draw is hooked: that waits for the first frame with one
+        Pending = !Chosen();
+        if (Pending)
+        {
+            if (DepthRT || StateBlock)
+                ReleaseResources();
+            return;
+        }
         if (DepthRT && Width == width && Height == height)
             return;
         ReleaseResources();
@@ -344,17 +364,53 @@ public:
     static inline std::vector<void*> EntityStack;
     static inline HRESULT(__stdcall* RealDraw)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT){};
     static inline void** HookedVTable{};
+    static inline bool Hooked{};
 
+    // The Direct3D 9 runtime (DirectX 9 and DirectX 12) writes its own draw function back into the device's table when
+    // the device is reset (a window mode or resolution change, Night Shadows, alt-tab from fullscreen), without a new
+    // table. The hook is checked every frame and put back then: without it no motion vectors are drawn, and the resolve,
+    // DLAA and FSR take whatever the stencil target held, so the jitter shows unresolved.
     static void InstallHooks()
     {
         auto device = RealDevice();
+        if (!device)
+            return;
         auto vtable = *reinterpret_cast<void***>(device);
-        if (vtable != HookedVTable && vtable[82] != reinterpret_cast<void*>(&DrawIndexedPrimitive))
+        auto slot = vtable[82];
+        if (slot == reinterpret_cast<void*>(&DrawIndexedPrimitive))
+            return;
+        // Something else that hooked the draw after us on this table keeps it (it may call ours)
+        if (vtable == HookedVTable && Hooked && slot != reinterpret_cast<void*>(RealDraw))
+            return;
+        RealDraw = reinterpret_cast<decltype(RealDraw)>(slot);
+        injector::WriteMemory(&vtable[82], &DrawIndexedPrimitive, true);
+        HookedVTable = vtable;
+        Hooked = true;
+    }
+
+    // End of a frame, render thread: the targets are made when a temporal mode gets chosen and released when it's
+    // switched off, and draws go straight to the device again (unless something hooked the draw after us)
+    static void UpdateResources()
+    {
+        // Starts the hub with the first frame, menus and loading screens included: the menu offers DLAA and FSR once
+        // the hub reports them usable, before a game is loaded too
+        Antialiasing::detail::TheUpscaler().Update(RealDevice());
+        if (Chosen())
         {
-            RealDraw = reinterpret_cast<decltype(RealDraw)>(vtable[82]);
-            injector::WriteMemory(&vtable[82], &DrawIndexedPrimitive, true);
-            HookedVTable = vtable;
+            if (Pending)
+                CreateResources(TargetWidth, TargetHeight);
+            return;
         }
+        if (!DepthRT && !StateBlock && !Hooked)
+            return;
+        ReleaseResources();
+        Pending = true;
+        if (Hooked && HookedVTable[82] == reinterpret_cast<void*>(&DrawIndexedPrimitive))
+        {
+            injector::WriteMemory(&HookedVTable[82], RealDraw, true);
+            HookedVTable = nullptr;
+        }
+        Hooked = false;
     }
 
     static void UploadBones()
@@ -482,6 +538,12 @@ public:
 
     static void OnSceneBegin()
     {
+        if (!Ready)
+        {
+            LastMode = Mode::Off;
+            return;
+        }
+        InstallHooks();
         auto viewport = rage::GetCurrentViewport();
         StencilRT = rage::grcTextureFactoryPC::GetRTByName("_STENCIL_BUFFER_");
         if (!viewport || !Ready || !StencilRT || !StencilRT->mD3DTexture)
@@ -892,6 +954,7 @@ public:
             FusionFix::onGameProcessEvent() += refresh;
             FusionFix::onMenuDrawingEvent() += refresh;
             FusionFix::onShutdownEvent() += []() { Antialiasing::detail::TheUpscaler().Shutdown(); };
+            FusionFix::onEndScene() += UpdateResources;
             CRenderPhaseDeferredLighting_SceneToGBuffer::OnBuildRenderList() += []()
             {
                 bBuildingSceneList = IsCameraScene();

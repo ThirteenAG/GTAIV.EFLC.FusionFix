@@ -86,7 +86,7 @@ bool BorderlessFullscreen()
     return GetWindowMode() == ModeFullscreen && !FusionFixGraphicsApi::ExclusiveFullscreenAllowed();
 }
 
-void SwitchWindowStyle()
+void SwitchWindowStyle(bool creating = false)
 {
     if (gWnd)
     {
@@ -100,6 +100,12 @@ void SwitchWindowStyle()
         RECT client{};
         GetClientRect(gWnd, &client);
         MoveWindow_Hook(gWnd, 0, 0, client.right, client.bottom, TRUE);
+        if (creating && GetWindowMode() == ModeFullscreen && !BorderlessFullscreen())
+        {
+            // Check the message queue before showing the window so a Windows ghost window does not take focus during a slow startup.
+            MSG message{};
+            PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_NOYIELD);
+        }
         ShowWindow(gWnd, SW_SHOW);
     }
 }
@@ -129,7 +135,7 @@ HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpW
     gWnd = CreateWindowExA(dwExStyle, lpClassName, lpWindowName, 0, X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
     GTAIVOverlay::AttachWindow(gWnd);
     SetWindowSubclass(gWnd, FullscreenWindowProc, 0x4646574D, 0);
-    SwitchWindowStyle();
+    SwitchWindowStyle(true);
     return gWnd;
 }
 
@@ -138,7 +144,7 @@ HWND WINAPI CreateWindowExW_Hook(DWORD dwExStyle, LPCWSTR lpClassName, LPCWSTR l
     gWnd = CreateWindowExW(dwExStyle, lpClassName, lpWindowName, 0, X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
     GTAIVOverlay::AttachWindow(gWnd);
     SetWindowSubclass(gWnd, FullscreenWindowProc, 0x4646574D, 0);
-    SwitchWindowStyle();
+    SwitchWindowStyle(true);
     return gWnd;
 }
 
@@ -272,6 +278,14 @@ public:
                 }
                 bSkipWindowedCallback1 = false;
             });
+
+            // 1.2.0.43 and 1.2.0.59 also start the mode change at once, from the window procedure. The loading loops then reset
+            // the device while the render thread is still drawing the loading screen: the Reset fails (DD3D80) or the frame
+            // draws with buffers that are gone. Without it the render thread starts the change after presenting the frame, as
+            // in the older versions and as for a new window size
+            pattern = hook::pattern("C6 05 ? ? ? ? 01 0F 94 05 ? ? ? ? C6 05 ? ? ? ? 01 FF 75 14");
+            if (!pattern.empty())
+                injector::MakeNOP(pattern.get_first(), 7);
 
             pattern = find_pattern("C6 05 ? ? ? ? ? FF 75 14", "C6 05 ? ? ? ? ? 0F 94 05 ? ? ? ? FF 75 14", "C6 05 ? ? ? ? 01 8B 54 24 1C", "C6 05 ? ? ? ? ? FF 15 ? ? ? ? 5F");
             static auto AltEnterHandlerHook = safetyhook::create_mid(pattern.get_first(),

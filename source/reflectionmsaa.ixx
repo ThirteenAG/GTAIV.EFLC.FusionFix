@@ -9,6 +9,7 @@ import common;
 import comvars;
 import d3dx9_43;
 import settings;
+import shaders;
 
 #ifndef SAFE_RELEASE
 #define SAFE_RELEASE(p) { if (p) { (p)->Release(); (p)=NULL; } }
@@ -305,22 +306,10 @@ private:
         SAFE_RELEASE(prevPS);
     }
 
-    static void Init()
+    static void LoadBlurShaders(IDirect3DDevice9* pDevice)
     {
-        static bool bInitialized = false;
-        if (bInitialized)
-            return;
-
-        auto pDevice = rage::grcDevice::GetD3DDevice();
-        if (!pDevice)
-            return;
-
-        auto OnLostCB = rage::grcDevice::Functor0(NULL, OnDeviceLost, NULL, 0);
-        auto OnResetCB = rage::grcDevice::Functor0(NULL, OnDeviceReset, NULL, 0);
-        rage::grcDevice::RegisterDeviceCallbacks(OnLostCB, OnResetCB);
-
         HMODULE hm = NULL;
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&Init, &hm);
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&LoadBlurShaders, &hm);
 
         ID3DXBuffer* bf1 = nullptr;
         ID3DXBuffer* bf2 = nullptr;
@@ -358,14 +347,48 @@ private:
                 SAFE_RELEASE(bf2);
             }
         }
+    }
 
+    static void Init()
+    {
+        static bool bInitialized = false;
+        if (bInitialized)
+            return;
+
+        auto pDevice = rage::grcDevice::GetD3DDevice();
+        if (!pDevice)
+            return;
+
+        auto OnLostCB = rage::grcDevice::Functor0(NULL, OnDeviceLost, NULL, 0);
+        auto OnResetCB = rage::grcDevice::Functor0(NULL, OnDeviceReset, NULL, 0);
+        rage::grcDevice::RegisterDeviceCallbacks(OnLostCB, OnResetCB);
+
+        LoadBlurShaders(pDevice);
         OnDeviceReset();
 
         bInitialized = true;
     }
+
+    // The blur passes and multisampled reflection targets are prepared with the shared effects at startup
+    static void ConfigurePreload()
+    {
+        SettingsReader reader;
+        int nQuality = std::clamp(reader.ReadInteger("EXPERIMENTAL", "ReflectionMSAAQuality", 0), 0, 8);
+        if (nQuality > 0 && nQuality != 6 && nQuality % 2 == 0 && GetD3DX9_43DLL())
+        {
+            ShaderWarmUp::reflectionSamples = static_cast<D3DMULTISAMPLE_TYPE>(nQuality);
+            ShaderWarmUp::prepareReflectionDraw = [](IDirect3DDevice9* device)
+            {
+                LoadBlurShaders(device);
+                ShaderWarmUp::QueueScreenPass("FusionFix.ReflectionMipBlur", RefMipBlur_VS, RefMipBlur_PS);
+                ShaderWarmUp::QueueScreenPass("FusionFix.ReflectionMipBlurBlend", RefMipBlur_VS, RefMipBlurBlend_PS);
+            };
+        }
+    }
 public:
     ReflectionMSAA()
     {
+        FusionFix::onInitEvent() += ConfigurePreload;
         FusionFix::onInitEventAsync() += []()
         {
             SettingsReader reader;
