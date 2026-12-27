@@ -143,6 +143,8 @@
   "MAIN.SkipIntro.description": "Überspringt beim Spielstart die Logos und den rechtlichen Hinweis.",
   "MAIN.SkipMenu.description": "Lädt beim Spielstart den letzten Spielstand, statt das Hauptmenü anzuzeigen.",
   "MISC.ActionCamera.description": "Die filmische Kamera beim Klettern über Zäune und beim Fahrzeugraub.",
+  "MISC.FallingCamera": "Sturzkamera",
+  "MISC.FallingCamera.description": "Die filmische Kamera beim Sturz aus großer Höhe.",
   "MISC.AltDialogue.description": "Alternative Dialogzeilen, die aus dem Spiel entfernt wurden.",
   "MISC.AlwaysDisplayHealthOnReticle": "Gesundheit immer am Fadenkreuz anzeigen",
   "MISC.AlwaysDisplayHealthOnReticle.description": "Zeigt mit Tastatur und Maus die Gesundheit von Personen am Fadenkreuz.",
