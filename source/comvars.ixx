@@ -21,7 +21,7 @@ export enum GameLanguage
     eLANG_JAPANESE,
 };
 
-enum eCamMode
+export enum eCamMode
 {
     CAM_SKELETON = 0,
     CAM_FOLLOW_PED = 1,
