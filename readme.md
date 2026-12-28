@@ -179,6 +179,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Cutscene animations follow their audio smoothly at any frame rate, without trembling and without drifting out of sync
 - Fixed the game, script and screen fade timers running slow at high frame rates, which caused the infinite loading screen around some cutscenes (Off Route)
 - Fixed an infinite loading screen before cutscenes after minimizing or alt-tabbing
+- Fixed dented cars looking repaired after alt-tabbing or changing the graphics settings
 - Fixed cops and other peds staying in cover and doing nothing at frame rates above 30
 - [Fixed aiming zoom in TBoGT](https://github.com/GTAmodding/GTAIV-Issues-List/issues/19)
 - [Fixed possible crash when manually dialing a phone number using the keypad in TLAD](https://github.com/GTAmodding/GTAIV-Issues-List/issues/232)
