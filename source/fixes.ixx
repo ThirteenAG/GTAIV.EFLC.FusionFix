@@ -2068,6 +2068,29 @@ public:
                     nCameraUnpauseTimer1 = 2;
                     nCameraUnpauseTimer2 = 2;
                 });
+
+                // The crosshair is above or beside the middle of the screen in vehicles. Shots are aimed at it with the field
+                // of view of the vehicle camera, which doesn't have the custom one, so they missed it
+                static auto FieldOfView = FusionFixSettings.GetRef("PREF_CUSTOMFOV");
+                pattern = hook::pattern("F3 0F 10 56 60 8B 0C 85 ? ? ? ? F3 0F 59 15");
+                if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
+                {
+                    static auto AimAtCrosshairHook = safetyhook::create_mid(pattern.get_first(5), [](SafetyHookContext& regs)
+                    {
+                        regs.xmm2.f32[0] += FieldOfView->get() * 5.0f;
+                    });
+                }
+                else // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                {
+                    pattern = hook::pattern("F3 0F 10 46 60 F3 0F 5C CA F3 0F 59 0D ? ? ? ? 83 C1 10 F3 0F 59 C2");
+                    if (!pattern.empty())
+                    {
+                        static auto AimAtCrosshairHook = safetyhook::create_mid(pattern.get_first(5), [](SafetyHookContext& regs)
+                        {
+                            regs.xmm0.f32[0] += FieldOfView->get() * 5.0f;
+                        });
+                    }
+                }
             }
 
             // Fix mouse cursor scaling
