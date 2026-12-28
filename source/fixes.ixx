@@ -2093,6 +2093,31 @@ public:
                 }
             }
 
+            // Fix TVs showing the last picture scripts drew (e.g. the darts scoreboard) in cutscenes, and looking broken after the
+            // first device reset. The game fills that render target with black for a few frames when it creates it, this does it again.
+            {
+                auto pattern = hook::pattern("C6 05 ? ? ? ? 01 C7 05 ? ? ? ? 0A 00 00 00");
+                if (!pattern.empty())
+                {
+                    static auto pScriptRTClearFrames = *pattern.get_first<int32_t*>(9);
+                    static std::atomic<bool> bDeviceReset = false;
+
+                    FusionFix::onBeforeReset() += []()
+                    {
+                        bDeviceReset = true;
+                    };
+
+                    FusionFix::onGameProcessEvent() += []()
+                    {
+                        static uint32_t prevState = 0;
+                        auto state = *CCutsceneManager::ms_State;
+                        if (bDeviceReset.exchange(false) || (state && !prevState))
+                            *pScriptRTClearFrames = 10;
+                        prevState = state;
+                    };
+                }
+            }
+
             // Fix mouse cursor scaling
             {
                 auto pattern = hook::pattern("F3 0F 11 44 24 ? E8 ? ? ? ? D9 5C 24 ? 80 3D ? ? ? ? ? 74 ? F3 0F 10 05 ? ? ? ? EB ? F3 0F 10 44 24 ? F3 0F 59 05");
