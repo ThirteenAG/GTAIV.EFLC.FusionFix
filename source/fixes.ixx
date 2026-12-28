@@ -2717,6 +2717,12 @@ public:
                         regs.eip = afterVisibility;
                 });
             }
+
+            // TBoGT: Keep gamepad auto aim lock-on engaged when the targeted ped has already died
+            {
+                auto pattern = find_pattern("75 ? 83 7F ? ? 8B 46", "75 ? 83 7B ? ? 8B 4E");
+                injector::WriteMemory<uint8_t>(pattern.get_first(0), 0xEB, true); // jnz -> jmp
+            }
         };
     }
 } Fixes;
