@@ -140,6 +140,7 @@ private:
 
         // Previous surfaces, depth/stencil, textures, shaders
         IDirect3DSurface9* prevSurface = nullptr;
+        IDirect3DSurface9* prevGBufferSurfaces[3] = {};
         IDirect3DSurface9* prevDepthStencilSurface = nullptr;
 
         IDirect3DVertexDeclaration9* prevVertexDecl = nullptr;
@@ -176,6 +177,8 @@ private:
         pDevice->GetStreamSource(0, &prevVertexBuffer, &prevOffset, &prevStride);
 
         pDevice->GetRenderTarget(0, &prevSurface);
+        for (DWORD i = 0; i < std::size(prevGBufferSurfaces); i++)
+            pDevice->GetRenderTarget(i + 1, &prevGBufferSurfaces[i]);
         pDevice->GetDepthStencilSurface(&prevDepthStencilSurface);
 
         pDevice->GetVertexShader(&prevVS);
@@ -202,6 +205,10 @@ private:
             pDevice->SetStreamSource(0, mQuadVertexBuffer, 0, sizeof(VertexFormat));
 
             pDevice->SetVertexShader(RefMipBlur_VS);
+
+            // The G-buffer is bound already, and nothing is drawn while render targets of different sizes are bound
+            for (DWORD i = 0; i < std::size(prevGBufferSurfaces); i++)
+                pDevice->SetRenderTarget(i + 1, nullptr);
 
             for (uint32_t levels = 1; levels < ReflectionMapColourRT->mLevels; levels++)
             {
@@ -286,6 +293,8 @@ private:
         pDevice->SetSamplerState(0, D3DSAMP_MIPFILTER, prevMipFilter);
 
         pDevice->SetRenderTarget(0, prevSurface);
+        for (DWORD i = 0; i < std::size(prevGBufferSurfaces); i++)
+            pDevice->SetRenderTarget(i + 1, prevGBufferSurfaces[i]);
         pDevice->SetDepthStencilSurface(prevDepthStencilSurface);
 
         pDevice->SetVertexDeclaration(prevVertexDecl);
@@ -298,6 +307,8 @@ private:
 
         // Release
         SAFE_RELEASE(prevSurface);
+        for (auto& surface : prevGBufferSurfaces)
+            SAFE_RELEASE(surface);
         SAFE_RELEASE(prevDepthStencilSurface);
         SAFE_RELEASE(prevVertexDecl);
         SAFE_RELEASE(prevVertexBuffer);
