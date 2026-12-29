@@ -1,14 +1,18 @@
+module;
+
 #include <common.hxx>
 #ifdef ASI_OVERLAY
 #include <Commctrl.h>
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
 #include <Xinput.h>
-#include "OverlayInput.hpp"
 #include <overlay/OverlayD3D9.hpp>
 #include <overlay/Debug.hpp>
 #include <overlay/shaders/Page.hpp>
 #include <upscaler/graphics_api.h>
+#endif
+
+export module overlay;
 
 import common;
 import settings;
@@ -17,7 +21,25 @@ import settings;
 // ASI Settings, including Advanced settings. The game's own Fusion Fix menu stays the regular menu. Library: the overlay
 // of FusionFixUtils (external/FusionFixUtils/overlay); adapter structure as in Max Payne 3 Fusion Fix (same RAGE input
 // paths).
-namespace GTAIVOverlay
+export namespace Overlay
+{
+#ifdef ASI_OVERLAY
+    void AttachWindow(HWND window);
+    // At the game's final EndScene, after console gamma, HDR output and the automation grab
+    void Present(IDirect3DDevice9* device);
+    // The game reads no input: the overlay is open or the free camera flies
+    bool BlocksInput();
+    bool IsOpen();
+#else
+    inline void AttachWindow(HWND) {}
+    inline void Present(IDirect3DDevice9*) {}
+    constexpr bool BlocksInput() { return false; }
+    constexpr bool IsOpen() { return false; }
+#endif
+}
+
+#ifdef ASI_OVERLAY
+namespace Overlay
 {
     namespace
     {

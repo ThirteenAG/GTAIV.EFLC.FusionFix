@@ -4,12 +4,12 @@ module;
 #include <upscaler/graphics_api.h>
 #include <WindowStyle.hpp>
 #include <Commctrl.h>
-#include "OverlayInput.hpp"
 
 export module windowed;
 
 import common;
 import comvars;
+import overlay;
 import settings;
 
 // Retain the display before the runtime or game temporarily moves the window during a mode change.
@@ -203,7 +203,7 @@ namespace MouseCursor
     // On the window's thread
     void Hide()
     {
-        if (pHidden && *pHidden && GetForegroundWindow() == gWnd && !GTAIVOverlay::IsOpen())
+        if (pHidden && *pHidden && GetForegroundWindow() == gWnd && !Overlay::IsOpen())
             SetCursor(nullptr);
     }
 
@@ -234,7 +234,7 @@ LRESULT CALLBACK FullscreenWindowProc(HWND window, UINT message, WPARAM wParam, 
         return 0;
     if (message == WM_SETFOCUS)
         MouseCursor::Hide();
-    if (message == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT && MouseCursor::pHidden && *MouseCursor::pHidden && !GTAIVOverlay::IsOpen())
+    if (message == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT && MouseCursor::pHidden && *MouseCursor::pHidden && !Overlay::IsOpen())
     {
         SetCursor(nullptr);
         return TRUE;
@@ -247,7 +247,7 @@ LRESULT CALLBACK FullscreenWindowProc(HWND window, UINT message, WPARAM wParam, 
 HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle, int X, int Y, int nWidth, int nHeight, HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam)
 {
     gWnd = CreateWindowExA(dwExStyle, lpClassName, lpWindowName, 0, X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
-    GTAIVOverlay::AttachWindow(gWnd);
+    Overlay::AttachWindow(gWnd);
     SetWindowSubclass(gWnd, FullscreenWindowProc, 0x4646574D, 0);
     DxvkWindowProc::Install();
     SwitchWindowStyle(true);
@@ -257,7 +257,7 @@ HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpW
 HWND WINAPI CreateWindowExW_Hook(DWORD dwExStyle, LPCWSTR lpClassName, LPCWSTR lpWindowName, DWORD dwStyle, int X, int Y, int nWidth, int nHeight, HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam)
 {
     gWnd = CreateWindowExW(dwExStyle, lpClassName, lpWindowName, 0, X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
-    GTAIVOverlay::AttachWindow(gWnd);
+    Overlay::AttachWindow(gWnd);
     SetWindowSubclass(gWnd, FullscreenWindowProc, 0x4646574D, 0);
     DxvkWindowProc::Install();
     SwitchWindowStyle(true);

@@ -4,12 +4,12 @@
 // the EndScene hook below afterUI. Does nothing unless that plugin registers.
 #include <automation/asi_automation_frames.h>
 ASI_AUTOMATION_FRAMES_EXPORT()
-#include "OverlayInput.hpp"
 
 import common;
 import comvars;
 import compat;
 import graphicsapi;
+import overlay;
 
 std::vector<std::future<void>> initializationFutures;
 
@@ -60,7 +60,7 @@ namespace DeviceChange
             // The final image, HUD and menus included, for the dev-only automation plugin
             asi_automation_frames::Fire(ASI_AUTOMATION_STAGE_AFTER_UI, device);
             // The in-game settings overlay on top of everything, after the automation grab (clean previews)
-            GTAIVOverlay::Present(device);
+            Overlay::Present(device);
         }
         nFrameWork--;
     }

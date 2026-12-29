@@ -968,7 +968,7 @@ namespace ShaderWarmUp
 
         // CApp::UpdateLoop has just tested bDisplayingIntroScreens. Clearing ZF keeps the loading loop running until the
         // render thread has drawn the shared effects.
-        pattern = hook::pattern("80 3D ? ? ? ? 00 74 ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ?");
+        pattern = hook::pattern("80 3D ? ? ? ? 00 ? ? 80 3D ? ? ? ? 00 74 ? E8 ? ? ? ? 0F B6 05 ? ? ? ?");
         static auto CApp__UpdateLoop_Hook = safetyhook::create_mid(pattern.get_first(16), [](SafetyHookContext& regs)
         {
             constexpr uint32_t ZF = 0x40;

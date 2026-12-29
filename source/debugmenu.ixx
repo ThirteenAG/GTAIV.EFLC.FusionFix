@@ -1,14 +1,21 @@
+module;
+
 #include <common.hxx>
 #ifdef ASI_OVERLAY
 #include <functional>
 #include <optional>
-#include "OverlayInput.hpp"
 #include <overlay/OverlayD3D9.hpp>
 #include <overlay/DebugPage.hpp>
+#endif
+
+export module debugmenu;
 
 import common;
 import comvars;
 import natives;
+import overlay;
+
+#ifdef ASI_OVERLAY
 
 // Free camera (Ctrl+B) and the overlay's Debug menu page, Debug builds only. The page draws on the render thread: it
 // shows a copy of the game's state and queues its commands, both handled on the game's thread after its scripts ran.
@@ -517,7 +524,7 @@ namespace DebugMenu
             float fov = frame[0x50 / 4];
             // The keys belong to the overlay while it is open
             const float dt = FrameTime();
-            if (!FreeCamera::Update(GTAIVOverlay::IsOpen() ? 0.0f : dt, position, forward, up, &fov))
+            if (!FreeCamera::Update(Overlay::IsOpen() ? 0.0f : dt, position, forward, up, &fov))
                 return;
 
             const auto right = forward.Cross(up);
