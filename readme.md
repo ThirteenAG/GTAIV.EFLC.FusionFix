@@ -114,7 +114,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Skip Menu**, added an option to skip main menu after startup
 - **Shader Precompilation**, prepares shaders before the menu to reduce stutter when effects first appear. The first launch can take longer.
 - **Cutscene Borders**, draws black bars in cutscenes: on top and bottom of the screen (Letterbox), on the screen sides on wide screens (Pillarbox), both, or off
-- **HUD Aspect Ratio**, keeps the HUD inside an aspect ratio such as 16:9 or 21:9 on wider screens; Auto places it at the screen edges
+- **HUD Aspect Ratio Constraint**, keeps the HUD inside an aspect ratio such as 16:9 or 21:9 on wider screens; Auto places it at the screen edges
 - **Transparent Map Menu**, makes the map screen background transparent
 - **FPS Counter**, shows an episode colored FPS counter on the top left of the screen
 - **Window Mode**, fullscreen, windowed or borderless; Alt+Enter switches between fullscreen and the last window mode

@@ -539,7 +539,7 @@ public:
                 CViewportHtml__vftable = *pattern.get_first<void*>(2);
             }
 
-            // HUD aspect ratio
+            // HUD aspect ratio constraint
             {
                 static constexpr auto id = "MAIN.HudAspectRatioConstraint";
                 hudAspectRatio = ParseAspectRatio(SettingsPlugin().Get(id));
