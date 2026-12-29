@@ -282,7 +282,6 @@ private:
         device->GetFVF(&oldFVF);
         device->GetTexture(0, &oldTexture);
 
-        device->SetRenderTarget(0, nullptr);
         device->SetDepthStencilSurface(nullptr);
         device->SetRenderTarget(0, backBuffer);
         device->SetStreamSource(0, nullptr, 0, 0);
