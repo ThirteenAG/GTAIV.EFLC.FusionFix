@@ -191,12 +191,54 @@ namespace DxvkWindowProc
     }
 }
 
+// The game hides the cursor with ShowCursor and DirectInput's exclusive mouse, which count per thread. Closing the Steam
+// overlay can give the mouse back to the game from another thread than the window's: the window's count then stays at
+// "shown", and the game never hides the cursor again because it already has. The cursor's shape doesn't depend on the
+// count, so here the window also has no shape while the game wants no cursor. The overlay sets its own shape and puts
+// back the one it found, so this must not be repeated every frame: it would hide the overlay's cursor.
+namespace MouseCursor
+{
+    bool* pHidden = nullptr;
+
+    // On the window's thread
+    void Hide()
+    {
+        if (pHidden && *pHidden && GetForegroundWindow() == gWnd && !GTAIVOverlay::IsOpen())
+            SetCursor(nullptr);
+    }
+
+    void Init()
+    {
+        auto pattern = hook::pattern("8A 5C 24 08 3A 1D ? ? ? ? 74"); // 1.2.0.59
+        if (pattern.empty())
+            return;
+
+        pHidden = *pattern.get_first<bool*>(6);
+        FusionFix::onGameProcessEvent() += []()
+        {
+            static bool hidden = false;
+            if (hidden != *pHidden)
+            {
+                hidden = *pHidden;
+                Hide();
+            }
+        };
+    }
+}
+
 // A fullscreen window can stretch a lower-resolution back buffer over the desktop. Its physical
 // size is not a request to change the game's render resolution, unlike a resized ordinary window.
 LRESULT CALLBACK FullscreenWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_SIZE && BorderlessFullscreen())
         return 0;
+    if (message == WM_SETFOCUS)
+        MouseCursor::Hide();
+    if (message == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT && MouseCursor::pHidden && *MouseCursor::pHidden && !GTAIVOverlay::IsOpen())
+    {
+        SetCursor(nullptr);
+        return TRUE;
+    }
     if (auto dxvk = DxvkWindowProc::proc.load())
         return dxvk(window, message, wParam, lParam);
     return DefSubclassProc(window, message, wParam, lParam);
@@ -280,6 +322,8 @@ public:
     {
         FusionFix::onInitEvent() += []()
         {
+            MouseCursor::Init();
+
             auto pattern = hook::pattern("33 FF 85 C0 0F 45 F8");
             if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
             {
