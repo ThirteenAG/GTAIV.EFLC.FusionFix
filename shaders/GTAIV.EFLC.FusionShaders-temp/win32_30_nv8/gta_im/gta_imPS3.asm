@@ -15,10 +15,36 @@
 
     ps_3_0
     def c219, 1.8395173895e+25, 3.9938258725e+24, 4.5435787456e+30, 3.9796876387e-43 // 284
+    def c0, 1024, -1, 0.25, 1e-12
     dcl_color v0
     dcl_texcoord v1.xy
     dcl_2d s0
-    texld r0, v1, s0
+    // The fonts are 1024x1024 and have no mipmaps: average four samples where they are drawn smaller than that
+    dsx r1.xy, v1
+    dsy r2.xy, v1
+    dp2add r1.z, r1, r1, c0.w
+    dp2add r1.w, r2, r2, c0.w
+    max r1.z, r1.z, r1.w
+    rsq r1.z, r1.z
+    rcp r1.z, r1.z
+    mad_sat r1.z, r1.z, c0.x, c0.y
+    mul r1.z, r1.z, c0.z
+    mul r1.xy, r1, r1.z
+    mul r2.xy, r2, r1.z
+    add r3.xy, r1, r2
+    add r3.zw, r1.xyxy, -r2.xyxy
+    add r0.xy, v1, r3
+    texld r0, r0, s0
+    add r4.xy, v1, -r3
+    texld r4, r4, s0
+    add r0, r0, r4
+    add r4.xy, v1, r3.zwzw
+    texld r4, r4, s0
+    add r0, r0, r4
+    add r4.xy, v1, -r3.zwzw
+    texld r4, r4, s0
+    add r0, r0, r4
+    mul r0, r0, c0.z
     mul oC0, r0, v0
 
-// approximately 2 instruction slots used (1 texture, 1 arithmetic)
+// approximately 31 instruction slots used (4 texture, 27 arithmetic)
