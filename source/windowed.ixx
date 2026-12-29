@@ -209,7 +209,7 @@ namespace MouseCursor
 
     void Init()
     {
-        auto pattern = hook::pattern("8A 5C 24 08 3A 1D ? ? ? ? 74"); // 1.2.0.59
+        auto pattern = hook::pattern("8A 5C 24 08 3A 1D ? ? ? ? 74");
         if (pattern.empty())
             return;
 
