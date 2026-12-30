@@ -4,6 +4,7 @@ module;
 #include "plantfade.hxx"
 #include <d3d9.h>
 #include <wrl/client.h>
+#include <atomic>
 #include <cmath>
 #include <unordered_map>
 
@@ -25,11 +26,12 @@ namespace
     };
     static_assert(sizeof(CRenderSettings) == 12);
 
-    void(__thiscall* CViewportManager_ComputeCompositeRenderSettings)(void*, void*, void*, CRenderSettings*) = nullptr;
+    void(__thiscall* CViewportManager__ComputeCompositeRenderSettings)(void*, void*, void*, CRenderSettings*) = nullptr;
     void* gVpMan = nullptr;
     void** gameViewport = nullptr;
     const float* detailFade = nullptr;
-    const float* CRenderer_ms_globalLodDistScale = nullptr;
+    const float* CRenderer__ms_globalLodDistScale = nullptr;
+    std::atomic<float> visibilityExtension{0.0f};
     SafetyHookInline plantMgrBeginUpdateHook;
     SafetyHookInline plantMgrPreUpdateOnceForNewCameraPosInternalHook;
 
@@ -74,7 +76,7 @@ namespace
     };
     static_assert(sizeof(PendingProcObjects) == 12);
 
-    int(__thiscall* CList_AddItem)(CList*, CListItem*) = nullptr;
+    int(__thiscall* CList__AddItem)(CList*, CListItem*) = nullptr;
     SafetyHookInline procObjectManInitSessionHook;
     // CProcObjectMan::ShutdownSession returns active records and clears the free list without
     // freeing its nodes. These records must survive session and camera resets.
@@ -113,7 +115,7 @@ namespace
         for (auto& extra : extraProcObjects)
         {
             extra = {};
-            CList_AddItem(freeList, &extra.links);
+            CList__AddItem(freeList, &extra.links);
         }
         // Publish both queue limits only after the matching live records are available.
         pending->limit = ProcObjectCapacity;
@@ -146,7 +148,7 @@ namespace
             return;
         }
 
-        CList_AddItem = reinterpret_cast<decltype(CList_AddItem)>(
+        CList__AddItem = reinterpret_cast<decltype(CList__AddItem)>(
             injector::GetBranchDestination(init.get_first(legacy ? 0x25 : 0x32)).as_int());
         procObjectManInitSessionHook = safetyhook::create_inline(init.get_first(), InitProcObjectSession);
         if (!procObjectManInitSessionHook)
@@ -175,8 +177,8 @@ namespace
             return std::nullopt;
 
         CRenderSettings settings{};
-        CViewportManager_ComputeCompositeRenderSettings(gVpMan, viewport, phase, &settings);
-        const float multiplier = settings.lodMultiplier * *CRenderer_ms_globalLodDistScale;
+        CViewportManager__ComputeCompositeRenderSettings(gVpMan, viewport, phase, &settings);
+        const float multiplier = settings.lodMultiplier * *CRenderer__ms_globalLodDistScale;
         if (!std::isfinite(multiplier) || multiplier <= 0.0f)
             return std::nullopt;
         return multiplier;
@@ -185,12 +187,14 @@ namespace
     void UpdateRanges(void* manager)
     {
         const auto multiplier = MainCameraMultiplier();
-        if (!multiplier)
-            return;
-        const auto ranges = PlantFade::CalculateRanges(*detailFade, *multiplier);
+        const auto ranges = PlantFade::CalculateRanges(*detailFade, multiplier.value_or(0.0f));
         if (!ranges)
+        {
+            visibilityExtension.store(0.0f, std::memory_order_relaxed);
             return;
+        }
         PlantFade::ApplyRanges(manager, *ranges);
+        visibilityExtension.store(ranges->visibilityExtension, std::memory_order_relaxed);
     }
 
     bool __fastcall BeginUpdateWithPlantPreparation(void* manager, void*, const void* cameraPosition)
@@ -293,12 +297,16 @@ namespace
             *alpha.get_first<const float*>(4) != detailFade)
             return false;
 
-        // CRenderer::ProcessEarlyReject copies the range to XMM5 before testing distance.
+        // CRenderer::ProcessEarlyReject holds the effective model distance in XMM3.
+        // Shift that distance before it copies the unchanged fade divisor to XMM5.
         // Here and in SetupMapEntityVisibility ESI is the entity and EDI its LOD parent.
         plantVisibilityHooks[0] = safetyhook::create_mid(early.get_first(8), [](SafetyHookContext& regs)
         {
             if (IsUnlinkedPlant(regs))
+            {
+                regs.xmm3.f32[0] += visibilityExtension.load(std::memory_order_relaxed);
                 regs.xmm2.f32[0] = PlantFade::PlantAlphaRange;
+            }
         });
         // CRenderer::SetupMapEntityVisibility uses both ranges for rejection, then
         // reloads the numerator offset and divides by its saved range after pushing EBP.
@@ -312,8 +320,9 @@ namespace
         });
         plantVisibilityHooks[2] = safetyhook::create_mid(alpha.get_first(8), [](SafetyHookContext& regs)
         {
+            // Shift only the numerator. The saved range still divides by 50.
             if (IsUnlinkedPlant(regs))
-                regs.xmm1.f32[0] = PlantFade::PlantAlphaRange;
+                regs.xmm1.f32[0] = PlantFade::PlantAlphaRange + visibilityExtension.load(std::memory_order_relaxed);
         });
         return plantVisibilityHooks[0] && plantVisibilityHooks[1] && plantVisibilityHooks[2];
     }
@@ -326,23 +335,19 @@ namespace
             {
                 InstallPlantCapacities();
 
+                // Legacy supports the larger pools, but its visibility sites use different registers and stack slots.
                 auto begin = find_pattern(
-                    "83 EC 14 A1 ? ? ? ? 33 C4 89 44 24 10 53 56 8B 74 24 20 57 8B F9 E8 ? ? ? ? 66 FF 87 6C 0F 00 00",
-                    "83 EC 0C 56 57 8B F1 E8 ? ? ? ? 66 83 86 6C 0F 00 00 01");
+                    "83 EC 14 A1 ? ? ? ? 33 C4 89 44 24 10 53 56 8B 74 24 20 57 8B F9 E8 ? ? ? ? 66 FF 87 6C 0F 00 00");
                 auto composite = find_pattern(
-                    "83 EC 0C 56 8B F1 8D 4C 24 04 E8 ? ? ? ? 8B 4C 24 14 8B 54 24 18 F3 0F 10 81 10 04 00 00",
-                    "83 EC 20 53 55 56 8B F1 57 8D 4C 24 10 E8 ? ? ? ? 8B 54 24 38 8B 82 D0 08 00 00");
+                    "83 EC 0C 56 8B F1 8D 4C 24 04 E8 ? ? ? ? 8B 4C 24 14 8B 54 24 18 F3 0F 10 81 10 04 00 00");
                 auto preUpdate = find_pattern(
-                    "56 57 8B F9 6A 00 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? 66 FF 87 6C 0F 00 00",
-                    "56 57 8B F1 6A 00 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? 66 83 86 6C 0F 00 00 01");
+                    "56 57 8B F9 6A 00 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? 66 FF 87 6C 0F 00 00");
                 // CPlantMgr::ReloadConfig reads the PC Detail fade before deriving its native ranges.
                 auto reloadConfig = find_pattern(
-                    "55 8B EC 83 E4 F0 F3 0F 10 05 ? ? ? ? F3 0F 59 05 ? ? ? ? 83 EC 14 F3 0F 58 05 ? ? ? ? 53 56 8B F1 57 F3 0F 11 46 14",
-                    "55 8B EC 83 E4 F0 F3 0F 10 05 ? ? ? ? F3 0F 59 05 ? ? ? ? F3 0F 58 05 ? ? ? ? 83 EC 14 53 56 8B F1 F3 0F 11 46 14");
+                    "55 8B EC 83 E4 F0 F3 0F 10 05 ? ? ? ? F3 0F 59 05 ? ? ? ? 83 EC 14 F3 0F 58 05 ? ? ? ? 53 56 8B F1 57 F3 0F 11 46 14");
                 // CRenderer::ConstructRenderList applies ms_globalLodDistScale to the per-list LOD.
                 auto globalLodDistScale = find_pattern(
-                    "F3 0F 59 05 ? ? ? ? 83 C4 04 F3 0F 11 86 34 09 00 00 F3 0F 59 0D ? ? ? ? F3 0F 11 0D",
-                    "F3 0F 59 0D ? ? ? ? F3 0F 11 8E 34 09 00 00 F3 0F 59 05 ? ? ? ? F3 0F 11 05");
+                    "F3 0F 59 05 ? ? ? ? 83 C4 04 F3 0F 11 86 34 09 00 00 F3 0F 59 0D ? ? ? ? F3 0F 11 0D");
 
                 if (begin.size() != 1 || preUpdate.size() != 1 || composite.size() != 1 || reloadConfig.size() != 1 ||
                     globalLodDistScale.size() != 1 || !ResolveMainViewport())
@@ -350,10 +355,10 @@ namespace
                     OutputDebugStringA("FusionFix plant fade: unsupported executable signatures\n");
                     return;
                 }
-                CViewportManager_ComputeCompositeRenderSettings =
-                    reinterpret_cast<decltype(CViewportManager_ComputeCompositeRenderSettings)>(composite.get_first());
+                CViewportManager__ComputeCompositeRenderSettings =
+                    reinterpret_cast<decltype(CViewportManager__ComputeCompositeRenderSettings)>(composite.get_first());
                 detailFade = *reloadConfig.get_first<const float*>(10);
-                CRenderer_ms_globalLodDistScale = *globalLodDistScale.get_first<const float*>(4);
+                CRenderer__ms_globalLodDistScale = *globalLodDistScale.get_first<const float*>(4);
                 plantMgrBeginUpdateHook = safetyhook::create_inline(begin.get_first(), BeginUpdateWithPlantPreparation);
                 plantMgrPreUpdateOnceForNewCameraPosInternalHook =
                     safetyhook::create_inline(preUpdate.get_first(), PreUpdateWithPlantPreparation);

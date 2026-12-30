@@ -87,7 +87,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Console Auto Exposure**, restores the stronger auto exposure / eye adaptation effect from consoles
 - **Motion Blur**, a separate toggle for motion blur with several intensity levels
 - **Depth of Field**, controls how intense the distant blur is during gameplay and whether it's enabled in cutscenes
-- **Grass Lighting** switches live on Complete Edition between original PC normals and vertex colours (PC) and brighter shading (PC+, default). Both use FusionFix grass geometry and textures.
+- **Grass Lighting** (Complete Edition) lets you switch between original PC grass shading and brighter grass (PC+, the default) without restarting the game
 - **Tree Lighting**, offers "PC", "PC" with some improvements ("PC+") and "Console" style tree lighting
 - **Tree Alpha**, offers "PC", "PC" with some improvements ("PC+") and "Console" alpha test reference for trees
 - **Bloom**, a global toggle for bloom
@@ -212,7 +212,9 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Restored missing lamppost coronas and uncompressed corona texture from console
 - Added new tree LOD atlas based on the PC trees
 - Fixed PC grass models stuck underground
-- Increased procedural vegetation capacity to 4,096 surface triangles and 2,500 objects and pending additions to reduce pop-in in dense areas
+- Increased vegetation capacity to reduce grass pop-in in dense areas
+- On Complete Edition, grass is prepared before it starts fading in. With View Distance and Detail Distance at maximum, the longest-range grass fades between 60 and 80 units
+- Reduced draw calls on Complete Edition by grouping compatible grass clumps when temporal anti-aliasing is off
 - Fixed vehicle dents disappearing after Alt+Tab or a resolution change and increased the number of vehicles that can show dents from 16 to 40
 - Fixed jagged vehicle reflections
 - LOD lights now appear at the appropriate time and can render in cutscene, like on the console version

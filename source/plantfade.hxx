@@ -20,6 +20,7 @@ namespace PlantFade
         float generation;
         float discovery;
         float generationSquared;
+        float visibilityExtension;
     };
 
     inline std::optional<Ranges> CalculateRanges(float detailFade, float multiplier)
@@ -31,11 +32,16 @@ namespace PlantFade
         const float original = 20.0f + 0.5f * detailFade;
         const float required = MaxAuthoredPlantDistance * multiplier +
             FixedFadeWidth + MinimumMargin;
-        const float generation = std::max(original, required);
+        // Keep the original slider response through the midrange. At higher
+        // settings both sliders must allow the extra ten units of visibility.
+        const float extra = 10.0f * std::clamp(std::min(2.0f * multiplier - 3.0f,
+            (detailFade - 60.0f) / 50.0f), 0.0f, 1.0f);
+        const float extension = 10.0f * std::clamp(multiplier - 1.0f, 0.0f, 1.0f) + extra;
+        const float generation = std::max(original + extra, required);
         const float squared = generation * generation;
         if (!std::isfinite(squared) || !std::isfinite(generation + 40.0f))
             return std::nullopt;
-        return Ranges{generation, generation + 40.0f, squared};
+        return Ranges{generation, generation + 40.0f, squared, std::min(extension, generation - required)};
     }
 
     template<typename T> T Read(const void* object, std::size_t offset)
@@ -56,7 +62,8 @@ namespace PlantFade
     }
 
     // Select from the actual game viewport, never the current render viewport.
-    // The main scene's GetDrawListType returns 31 and its constructor sets the flag at 0x1A.
+    // CRenderPhaseDeferredLighting_SceneToGBuffer::GetDrawListType (slot 9) returns 31.
+    // Other phases share the getter, so also check the flag at 0x1A.
     template<typename PhaseType> void* FindMainScenePhase(const void* viewport, PhaseType getType)
     {
         if (!viewport)

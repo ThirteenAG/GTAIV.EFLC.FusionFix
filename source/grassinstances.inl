@@ -923,7 +923,7 @@ namespace GrassInstances
     thread_local Device* pendingWorld;
     alignas(16) thread_local float worldRegisters[64];
 
-    // Only the rigid DrawSingle and DrawMulti sites lead directly to grmModel::Draw.
+    // Hook the rigid world updates in rmcLodGroup::DrawSingle and rmcLodGroup::DrawMulti.
     // Preserve the viewport update and all CPU visibility tests.
     void __fastcall SetGrassWorld(void* viewport, void*, const float* matrix)
     {

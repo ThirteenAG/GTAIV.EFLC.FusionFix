@@ -745,6 +745,7 @@ namespace GrassLighting
         if (memcmp(vtable[10], setter, sizeof(setter)))
             return;
 
+        // CE slot 10 marks the D3D9 buffer for upload (flag 0x100).
         SetUploadPending = reinterpret_cast<decltype(SetUploadPending)>(vtable[10]);
     }
 
