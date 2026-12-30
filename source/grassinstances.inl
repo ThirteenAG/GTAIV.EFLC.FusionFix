@@ -1,5 +1,5 @@
-// Complete Edition grass instancing. Only the rigid gta_default G-buffer pass
-// qualifies. IV still determines which mesh sections survive native culling.
+// Batch rigid gta_default grass in the G-buffer pass after native culling.
+// Legacy collects indexed draws. CE can also skip repeated entity and shader setup.
 namespace GrassInstances
 {
     using Microsoft::WRL::ComPtr;
@@ -179,7 +179,7 @@ namespace GrassInstances
         ComPtr<IDirect3DPixelShader9> ps;
         ComPtr<IDirect3DVertexDeclaration9> decl;
         UINT offset{}, stride{}, extraOffset{}, extraStride{}, freq0{}, freq1{};
-        DWORD cull{};
+        DWORD cull{}, blend{}, depthWrite{};
 
         bool Save(Device* d)
         {
@@ -187,6 +187,8 @@ namespace GrassInstances
                 SUCCEEDED(d->GetStreamSource(1, &extra, &extraOffset, &extraStride)) &&
                 SUCCEEDED(d->GetStreamSourceFreq(0, &freq0)) && SUCCEEDED(d->GetStreamSourceFreq(1, &freq1)) &&
                 SUCCEEDED(d->GetIndices(&indices)) && SUCCEEDED(d->GetTexture(0, &diffuse)) &&
+                SUCCEEDED(d->GetRenderState(D3DRS_ALPHABLENDENABLE, &blend)) &&
+                SUCCEEDED(d->GetRenderState(D3DRS_ZWRITEENABLE, &depthWrite)) &&
                 SUCCEEDED(d->GetRenderState(D3DRS_CULLMODE, &cull)) && SUCCEEDED(d->GetVertexShader(&vs)) &&
                 SUCCEEDED(d->GetPixelShader(&ps)) && SUCCEEDED(d->GetVertexDeclaration(&decl));
         }
@@ -199,6 +201,10 @@ namespace GrassInstances
             ok &= SUCCEEDED(d->SetStreamSource(0, vertices.Get(), offset, stride));
             ok &= SUCCEEDED(d->SetIndices(indices.Get()));
             ok &= SUCCEEDED(d->SetTexture(0, diffuse.Get()));
+            if (blend)
+                ok &= SUCCEEDED(d->SetRenderState(D3DRS_ALPHABLENDENABLE, blend));
+            if (!depthWrite)
+                ok &= SUCCEEDED(d->SetRenderState(D3DRS_ZWRITEENABLE, depthWrite));
             ok &= SUCCEEDED(d->SetRenderState(D3DRS_CULLMODE, cull));
             ok &= SUCCEEDED(d->SetVertexDeclaration(decl.Get()));
             ok &= SUCCEEDED(d->SetVertexShader(vs.Get()));
@@ -463,13 +469,17 @@ namespace GrassInstances
             v.streamOffset = ready ? base + bytes : 0;
         }
 
+        // An incompatible draw can trigger this flush after binding its own material.
+        // All queued sections passed the opaque and depth-write checks in Compatible.
+        const bool opaque = (!saved.blend || SUCCEEDED(d->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE))) &&
+            (saved.depthWrite || SUCCEEDED(d->SetRenderState(D3DRS_ZWRITEENABLE, TRUE)));
         bool changedConstants = false;
         for (unsigned i = 0; i < sectionCount; ++i)
         {
             auto& part = sections[i];
             auto& mesh = part.mesh;
             auto draw = [&] { return d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, mesh.vertices, 0, mesh.triangles); };
-            bool bound = SUCCEEDED(d->SetStreamSource(0, mesh.vb, 0, 36)) &&
+            bool bound = opaque && SUCCEEDED(d->SetStreamSource(0, mesh.vb, 0, 36)) &&
                 SUCCEEDED(d->SetIndices(mesh.ib)) && SUCCEEDED(d->SetTexture(0, mesh.texture)) &&
                 SUCCEEDED(d->SetRenderState(D3DRS_CULLMODE, mesh.cull));
             bool drawn = false;

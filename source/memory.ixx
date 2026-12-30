@@ -639,8 +639,8 @@ export namespace LoadingScreenWork
     std::atomic<uint32_t> nResourcesLoaded{ 0 };
 }
 
-// CE keeps a system-memory copy of static grcVertexBufferD3D data. Change only the
-// normal and BGR there, then let the game's next upload reuse the existing buffer.
+// Update normals and BGR in the game's system copy when available.
+// Older builds can discard it, so retain the matching grass streams there.
 namespace GrassLighting
 {
     // FNV-1a of each complete PC stream keeps custom models untouched. PC+ normals
@@ -702,6 +702,7 @@ namespace GrassLighting
 
         // 1.0.7.0 and 1.1.2.0 can discard the system copy after the initial lock.
         std::vector<uint8_t> retained;
+        int uploadedMode = 0;
 
         void Apply(int mode) const
         {
@@ -779,6 +780,7 @@ namespace GrassLighting
             if (immediate)
             {
                 entry.retained.assign(vertices, vertices + count * 36u);
+                entry.uploadedMode = mode;
                 vertices = entry.retained.data();
             }
             entry.vertices = vertices;
@@ -811,6 +813,9 @@ namespace GrassLighting
             auto mirror = *reinterpret_cast<uint8_t**>(buffer + 0x20);
             if (!entry.retained.empty())
             {
+                // A busy buffer must not force another upload of every other clump.
+                if (entry.uploadedMode == mode)
+                    continue;
                 auto vb = *reinterpret_cast<IDirect3DVertexBuffer9**>(buffer + 0x1C);
                 void* dst = nullptr;
                 if (!vb || *reinterpret_cast<uint8_t*>(buffer + 6) ||
@@ -823,8 +828,8 @@ namespace GrassLighting
                 memcpy(dst, entry.vertices, entry.retained.size());
                 if (mirror)
                     memcpy(mirror, entry.vertices, entry.retained.size());
-                if (FAILED(vb->Unlock()))
-                    retry = true;
+                entry.uploadedMode = SUCCEEDED(vb->Unlock()) ? mode : -1;
+                retry |= entry.uploadedMode != mode;
                 continue;
             }
             if (mirror != entry.vertices)

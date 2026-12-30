@@ -127,7 +127,7 @@ workspace "GTAIV.EFLC.FusionFix"
    links { "comctl32", "dxguid" }
    libdirs { "source/ledsdk" }
    libdirs { "source/dxsdk" }
-   files { "source/**.h", "source/*.hpp", "source/*.cpp", "source/*.hxx", "source/**.ixx" }
+   files { "source/**.h", "source/*.hpp", "source/*.cpp", "source/*.hxx", "source/*.inl", "source/**.ixx" }
    files { "source/resources/Versioninfo.rc" }
    files { "source/resources/Shaders.rc" }
    files { "source/resources/snow/*.rc" }
