@@ -5,3 +5,6 @@
 *.fxo binary
 *.pso binary
 *.vso binary
+
+# Streaming request lists
+*.srl binary
