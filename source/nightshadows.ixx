@@ -220,8 +220,11 @@ namespace ShadowCuts
                 }
             }
         }
+        auto previousSource = EntityLights::fullStrengthSource;
+        EntityLights::fullStrengthSource = fade == 1.0f && !EntityLights::gatheringShadows ? source : 0;
         ProcessOne2dEffectLightOriginal(effect, matrix, fade, volumeFade, coronaFade, seed, source,
             interior, room, texture, force, statics, dynamics);
+        EntityLights::fullStrengthSource = previousSource;
         randomSample = previousSample;
     }
 
@@ -465,14 +468,21 @@ namespace ShadowCuts
         {
             cutViewer = rmOccluderSystem__CreateViewer(*pOccludeSystem);
         }));
-        static uintptr_t continueOccluderWalk = uintptr_t(occluderBudget.get_first(legacy ? 11 : 5));
+        static uintptr_t continueOccluderWalk = uintptr_t(occluderBudget.get_first(5));
         cutHooks.emplace_back(safetyhook::create_mid(occluderBudget.get_first(legacy ? 9 : 0), [](SafetyHookContext& regs)
         {
-            if (refreshingOccluders)
+            if (!refreshingOccluders || regs.eax >= uint32_t(std::clamp(*pOccluderCount, 0, 32767)))
+                return;
+
+            if (legacy)
             {
-                if (regs.eax < uint32_t(std::clamp(*pOccluderCount, 0, 32767)))
-                    regs.eip = continueOccluderWalk;
+                // On legacy builds the hook covers both JGE and CMP ECX, -1. Let the relocated JGE
+                // fall through so the end-of-list test runs inside the trampoline.
+                constexpr uint32_t SF = 0x80, OF = 0x800;
+                regs.eflags = (regs.eflags | SF) & ~OF;
             }
+            else
+                regs.eip = continueOccluderWalk;
         }, SafetyHookMid::StartDisabled));
         cutHooks.emplace_back(safetyhook::create_mid(occluderSort.get_first(legacy ? 6 : 10), [](SafetyHookContext& regs)
         {
@@ -690,6 +700,12 @@ namespace NightShadows
         if (skippedSlots[slot])
             return skippedSlots[slot];
         return *(uint32_t*)(pSlotTrackingIDs + slot * SlotStride);
+    }
+
+    int32_t SlotCacheIndex(int32_t slot)
+    {
+        // Both builds store the cache index eight bytes before the tracking ID.
+        return *(int32_t*)(pSlotTrackingIDs + slot * SlotStride - 8);
     }
 
     bool SlotEnabled(int32_t slot)
@@ -1201,8 +1217,7 @@ namespace NightShadows
     void IncludeUncachedStaticGeometry(uintptr_t phase)
     {
         auto slot = *(int32_t*)(phase + 0x940);
-        if (slot <= 0 || slot >= SlotCount
-            || *(int32_t*)(pSlotTrackingIDs + slot * SlotStride - 8) != -1)
+        if (slot <= 0 || slot >= SlotCount || SlotCacheIndex(slot) != -1)
             return;
         auto trackingID = SlotTrackingID(slot);
         auto i = FindLight(trackingID);
@@ -1557,7 +1572,7 @@ namespace NightShadows
         if (slot < 0 || slot >= SlotCount || !SlotEnabled(slot))
             return;
         it.frame = *CTimer::m_frameCount;
-        it.overDrawn = slot != 0 && *(int32_t*)(pSlots + slot * SlotStride + 0xF0) != -1;
+        it.overDrawn = slot != 0 && SlotCacheIndex(slot) != -1;
 
         auto add = [&it](uintptr_t entity)
         {

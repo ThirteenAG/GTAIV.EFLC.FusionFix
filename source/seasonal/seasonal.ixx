@@ -133,14 +133,16 @@ auto SeasonalManager::Init() -> void
 
     FusionFixSettings.SetCallback("PREF_TIMEDEVENTS", [](int32_t value)
     {
+        // Changes made outside the menu can arrive twice with the same value
         if (value)
         {
-            unsub_onGameProcessEvent = FusionFix::onGameProcessEvent() += onGameProcessEvent;
+            if (!unsub_onGameProcessEvent)
+                unsub_onGameProcessEvent = FusionFix::onGameProcessEvent() += onGameProcessEvent;
         }
         else
         {
-            unsub_onGameProcessEvent();
-            unsub_onGameProcessEvent = nullptr;
+            if (unsub_onGameProcessEvent)
+                std::exchange(unsub_onGameProcessEvent, nullptr)();
 
             if (GetCurrent() != SeasonalType::None)
             {

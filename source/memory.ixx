@@ -649,8 +649,8 @@ export namespace LoadingScreenWork
 namespace EarlyUploads
 {
     constexpr uint32_t nFrameUploads = 16;      // Per frame while little is waiting
-    constexpr uint32_t nCatchUpFrames = 10;     // What waits is made within about this many frames
-    constexpr double fUploadMs = 0.125;         // The copies of a frame's uploads take no longer than this each
+    constexpr uint32_t nCatchUpFrames = 10;     // Catch up over this many frames when the uploads are cheap
+    constexpr double fUploadMs = 0.125;         // Time per upload, up to nFrameUploads while playing
     constexpr double fLoadingScreenMs = 1500.0; // The time one loading screen spends on them at most
     constexpr double fLoadingFrameMs = 30.0;    // In one of its frames
 
@@ -888,7 +888,8 @@ namespace EarlyUploads
         }
 
         auto uploads = all ? nReady : std::min(nReady, std::max<size_t>(nFrameUploads, nReady / nCatchUpFrames));
-        auto limit = all ? static_cast<int64_t>(fLoadingFrameMs * nTicksPerMs) : static_cast<int64_t>(uploads * nUploadTicks);
+        // A streaming burst can increase the number of uploads, but must not extend the frame budget.
+        auto limit = all ? static_cast<int64_t>(fLoadingFrameMs * nTicksPerMs) : std::min<size_t>(uploads, nFrameUploads) * nUploadTicks;
         for (size_t made = 0; made < uploads; made++)
         {
             if (made && Now() - start >= limit)

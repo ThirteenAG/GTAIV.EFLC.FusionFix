@@ -359,12 +359,31 @@ public:
                     injector::MakeNOP(pattern.get_first(27), 2, true);
                 }
 
-                pattern = hook::pattern("83 3D ? ? ? ? ? 0F 85 ? ? ? ? 8B 3D ? ? ? ? F3 0F 10 05"); // SHOTGUN_EXPLOSION
-                if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-                    injector::MakeNOP(pattern.get_first(7), 6, true);
-                else { // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
-                    pattern = hook::pattern("83 3D ? ? ? ? ? 75 7C");
-                    injector::MakeNOP(pattern.get_first(7), 2, true);
+                // SHOTGUN_EXPLOSION, only when the sound is loaded: it's in TBoGT, but the grenade launcher in TLAD makes the same
+                // explosion and was silent
+                {
+                    static void* pSoundFactory = nullptr;
+                    static void*(__fastcall* GetSoundMetadata)(void* factory, void* edx, uint32_t name) = nullptr;
+                    static uint32_t* pShotgunExplosion = nullptr;
+
+                    auto lookup = find_pattern("B9 ? ? ? ? E8 ? ? ? ? 89 44 24 30 85 C0 0F 84 ? ? ? ? 80 38 0D", "B9 ? ? ? ? E8 ? ? ? ? 8B F8 85 FF 0F 84 ? ? ? ? 80 3F 0D");
+                    pattern = find_pattern("83 3D ? ? ? ? ? 0F 85 ? ? ? ? 8B 3D ? ? ? ? F3 0F 10 05", "83 3D ? ? ? ? ? 75 7C 8B 35");
+                    if (!lookup.empty() && !pattern.empty())
+                    {
+                        auto bShortJump = *pattern.get_first<uint8_t>(7) == 0x75; // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+                        pShotgunExplosion = *pattern.get_first<uint32_t*>(bShortJump ? 11 : 15);
+                        pSoundFactory = *lookup.get_first<void*>(1);
+                        GetSoundMetadata = reinterpret_cast<decltype(GetSoundMetadata)>(injector::GetBranchDestination(lookup.get_first(5)).as_int());
+
+                        static auto ShotgunExplosionHook = safetyhook::create_mid(pattern.get_first(7), [](SafetyHookContext& regs)
+                        {
+                            constexpr uintptr_t FLAG_ZF = 0x40;
+                            if (GetSoundMetadata(pSoundFactory, nullptr, *pShotgunExplosion))
+                                regs.eflags |= FLAG_ZF;
+                            else
+                                regs.eflags &= ~FLAG_ZF;
+                        });
+                    }
                 }
 
                 pattern = hook::pattern("83 3D ? ? ? ? ? 0F 85 ? ? ? ? 8B 3D ? ? ? ? F3 0F 11 4C 24"); // GRENADE_EXPLOSION 

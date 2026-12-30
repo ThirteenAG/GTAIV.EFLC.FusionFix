@@ -105,6 +105,7 @@ public:
     static inline Target BridgeColorRT;
     static inline Target BridgeOutputRT;
     static inline IDirect3DPixelShader9* ResolvePS{};
+    static inline IDirect3DPixelShader9* CopyHistoryPS{};
     static inline IDirect3DPixelShader9* DepthPS{};
     static inline IDirect3DPixelShader9* CopyPS{};
     static inline IDirect3DPixelShader9* BridgeMotionPS{};
@@ -260,6 +261,7 @@ public:
         load(3002, DepthPS);
         load(3003, CopyPS);
         load(3004, BridgeMotionPS);
+        load(3005, CopyHistoryPS);
     }
 
     static void ReleaseResources()
@@ -329,7 +331,7 @@ public:
         }
         device->CreateTexture(BoneTexels, BoneRows, 1, D3DUSAGE_DYNAMIC, D3DFMT_A32B32G32R32F, D3DPOOL_DEFAULT, &BoneTexture, nullptr);
         device->CreateStateBlock(D3DSBT_ALL, &StateBlock);
-        Ready = DepthRT && HistoryRT[0] && HistoryRT[1] && StateBlock && ResolvePS && CopyPS && DepthPS;
+        Ready = DepthRT && HistoryRT[0] && HistoryRT[1] && StateBlock && ResolvePS && CopyPS && CopyHistoryPS && DepthPS;
         Antialiasing::detail::Log("Temporal targets: %ux%u, %s", Width, Height, Ready ? "ready" : "unavailable");
         InstallHooks();
     }
@@ -366,23 +368,35 @@ public:
     static inline void** HookedVTable{};
     static inline bool Hooked{};
 
+    // The Direct3D 9 runtime (DirectX 9 and DirectX 12) writes its own draw function back into the device's table when
+    // the device is reset (a window mode or resolution change, Night Shadows, alt-tab from fullscreen), without a new
+    // table. The hook is checked every frame and put back then: without it no motion vectors are drawn, and the resolve,
+    // DLAA and FSR take whatever the stencil target held, so the jitter shows unresolved.
     static void InstallHooks()
     {
         auto device = RealDevice();
+        if (!device)
+            return;
         auto vtable = *reinterpret_cast<void***>(device);
-        if (vtable != HookedVTable && vtable[82] != reinterpret_cast<void*>(&DrawIndexedPrimitive))
-        {
-            RealDraw = reinterpret_cast<decltype(RealDraw)>(vtable[82]);
-            injector::WriteMemory(&vtable[82], &DrawIndexedPrimitive, true);
-            HookedVTable = vtable;
-            Hooked = true;
-        }
+        auto slot = vtable[82];
+        if (slot == reinterpret_cast<void*>(&DrawIndexedPrimitive))
+            return;
+        // Something else that hooked the draw after us on this table keeps it (it may call ours)
+        if (vtable == HookedVTable && Hooked && slot != reinterpret_cast<void*>(RealDraw))
+            return;
+        RealDraw = reinterpret_cast<decltype(RealDraw)>(slot);
+        injector::WriteMemory(&vtable[82], &DrawIndexedPrimitive, true);
+        HookedVTable = vtable;
+        Hooked = true;
     }
 
     // End of a frame, render thread: the targets are made when a temporal mode gets chosen and released when it's
     // switched off, and draws go straight to the device again (unless something hooked the draw after us)
     static void UpdateResources()
     {
+        // Starts the hub with the first frame, menus and loading screens included: the menu offers DLAA and FSR once
+        // the hub reports them usable, before a game is loaded too
+        Antialiasing::detail::TheUpscaler().Update(RealDevice());
         if (Chosen())
         {
             if (Pending)
@@ -528,11 +542,10 @@ public:
     {
         if (!Ready)
         {
-            // Starts the hub, so the menu can offer DLAA and FSR
-            Antialiasing::detail::TheUpscaler().Update(RealDevice());
             LastMode = Mode::Off;
             return;
         }
+        InstallHooks();
         auto viewport = rage::GetCurrentViewport();
         StencilRT = rage::grcTextureFactoryPC::GetRTByName("_STENCIL_BUFFER_");
         if (!viewport || !Ready || !StencilRT || !StencilRT->mD3DTexture)
@@ -676,7 +689,7 @@ public:
                 return false;
             Sampler(device, 3, nullptr);
             Sampler(device, 0, HistoryRT[next]->mD3DTexture);
-            if (!Draw(device, output, CopyPS))
+            if (!Draw(device, output, CopyHistoryPS))
                 return false;
             HistoryIndex = next;
             HistoryValid = true;

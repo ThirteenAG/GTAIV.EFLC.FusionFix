@@ -10,6 +10,44 @@ import comvars;
 import natives;
 import settings;
 
+namespace SpriteTextureAnimation
+{
+    bool bLegacy = false;
+    uintptr_t pFrameTransition = 0;
+
+    void CatchUp(SafetyHookContext& regs)
+    {
+        auto rule = bLegacy ? regs.esi : regs.edi;
+        auto buffer = bLegacy ? regs.ebx : regs.esi;
+        if (!(*(uint32_t*)(rule + 0x11C) & 0x1000)) // Animated texture
+            return;
+
+        // Bound catch-up even if subtracting one would no longer change the phase.
+        auto phase = *(float*)(buffer + 0x54);
+        if (!(phase >= 1.0f && phase <= 1024.0f))
+            return;
+
+        // Repeat only the native frame transition. It expects the new second frame in CL (CE) or DL (legacy).
+        auto& frameRegister = bLegacy ? regs.edx : regs.ecx;
+        (uint8_t&)frameRegister = *(uint8_t*)(buffer + 0x5D);
+        regs.eip = pFrameTransition;
+    }
+
+    void Install()
+    {
+        auto afterTransition = hook::pattern("F3 0F 11 46 54 80 7C 24 2F 00 8D 4E 10 74 32 F3 0F 59 E7");
+        bLegacy = afterTransition.empty(); // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0
+        if (bLegacy)
+            afterTransition = hook::pattern("F3 0F 11 43 54 80 7C 24 13 00 8D 7B 10 74 32 F3 0F 59 CC");
+
+        auto phaseTest = hook::pattern(bLegacy
+            ? "F3 0F 11 43 54 0F 82 ? ? ? ? 8B 86 1C 01 00 00 8B C8 C1 E9 0D"
+            : "F3 0F 11 56 54 0F 82 ? ? ? ? 8B 97 1C 01 00 00 8B C2 C1 E8 0D");
+        pFrameTransition = (uintptr_t)phaseTest.get_first(11);
+        static auto rage__ptxSprite__UpdateParallel_Hook = safetyhook::create_mid(afterTransition.get_first(5), CatchUp);
+    }
+}
+
 namespace CPhysics
 {
     // Original function, for reference
@@ -877,6 +915,9 @@ public:
                     regs.ecx = std::max((int)((float)regs.ecx / f), 1);
                 });
             }
+
+            // Keep animated particles at their intended speed at low frame rates
+            SpriteTextureAnimation::Install();
 
             // Fix NPC pathfinding
             {

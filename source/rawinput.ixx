@@ -3,13 +3,13 @@ module;
 #include <common.hxx>
 #include <cmath>
 #include <regex>
-#include "OverlayInput.hpp"
 
 export module rawinput;
 
 import common;
 import comvars;
 import natives;
+import overlay;
 import settings;
 
 uint32_t pCamPointers;
@@ -150,7 +150,7 @@ public:
         static auto confine = FusionFixSettings.GetRef("PREF_CONFINECURSOR");
 
         // Free while unfocused or minimized, and while the settings overlay is open
-        if (!confine->get() || !gWnd || GetForegroundWindow() != gWnd || IsIconic(gWnd) || GTAIVOverlay::BlocksInput())
+        if (!confine->get() || !gWnd || GetForegroundWindow() != gWnd || IsIconic(gWnd) || Overlay::IsOpen())
         {
             Release();
             return;

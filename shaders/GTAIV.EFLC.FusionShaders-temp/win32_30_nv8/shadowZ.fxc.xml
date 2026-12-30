@@ -83,10 +83,21 @@
 				</Variables>
 			</Item>
 		</VertexShaders>
-		<PixelShaders value="1" >
+		<PixelShaders value="2" >
 			<Item>
 				<DataType>asm</DataType>
 				<File>shadowZ\shadowZPS1.asm</File>
+				<Variables value="1" >
+					<Item>
+						<Type>float4</Type>
+						<Name>gShadowParam14151617</Name>
+						<Index value="56" />
+					</Item>
+				</Variables>
+			</Item>
+			<Item>
+				<DataType>asm</DataType>
+				<File>shadowZ\shadowZPS2.asm</File>
 				<Variables value="1" >
 					<Item>
 						<Type>float4</Type>
@@ -744,7 +755,7 @@
 			<Passes value="1" >
 				<Item>
 					<VertexShader>1</VertexShader>
-					<PixelShader>1</PixelShader>
+					<PixelShader>2</PixelShader>
 					<Params value="2" >
 						<Item>
 							<Type value="10" />
@@ -782,7 +793,7 @@
 			<Passes value="1" >
 				<Item>
 					<VertexShader>1</VertexShader>
-					<PixelShader>1</PixelShader>
+					<PixelShader>2</PixelShader>
 					<Params value="2" >
 						<Item>
 							<Type value="10" />

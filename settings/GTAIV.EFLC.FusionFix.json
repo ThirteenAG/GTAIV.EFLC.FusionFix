@@ -20,6 +20,12 @@
   ],
   "settings": [
     {
+      "id": "MAIN.ShaderPrecompile", "type": "bool", "default": 1,
+      "label": "@Shader Precompilation", "description": "@MAIN.ShaderPrecompile.description",
+      "page": "game", "group": "@group.startup", "control": [ "switch", "cycler" ], "apply": "restart",
+      "presets": { "vanilla": 0, "recommended": 1, "enhanced": 1 }
+    },
+    {
       "id": "MAIN.SkipIntro", "type": "bool", "default": 1,
       "label": "@Skip Intro", "description": "@MAIN.SkipIntro.description",
       "page": "game", "group": "@group.startup", "control": [ "switch", "cycler" ], "apply": "restart",
@@ -262,6 +268,11 @@
       "page": "controls", "group": "@group.movement", "control": [ "switch", "cycler" ]
     },
     {
+      "id": "MISC.ConsoleAimAnimation", "type": "bool", "default": 0,
+      "label": "@MISC.ConsoleAimAnimation", "description": "@MISC.ConsoleAimAnimation.description",
+      "page": "controls", "group": "@group.movement", "control": [ "switch", "cycler" ]
+    },
+    {
       "id": "MAIN.CameraShake", "type": "bool", "default": 1,
       "label": "@Camera Shake", "description": "@MAIN.CameraShake.description",
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
@@ -274,6 +285,11 @@
     {
       "id": "MISC.CenteredFootCam", "type": "bool", "default": 0,
       "label": "@CenteredFootCam", "description": "@MISC.CenteredFootCam.description",
+      "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
+    },
+    {
+      "id": "MISC.LookBehindCameraTilt", "type": "bool", "default": 1,
+      "label": "@MISC.LookBehindCameraTilt", "description": "@MISC.LookBehindCameraTilt.description",
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
     },
     {
@@ -295,6 +311,11 @@
     {
       "id": "MISC.ActionCamera", "type": "bool", "default": 1,
       "label": "@Action Cam", "description": "@MISC.ActionCamera.description",
+      "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
+    },
+    {
+      "id": "MISC.FallingCamera", "type": "bool", "default": 1,
+      "label": "@MISC.FallingCamera", "description": "@MISC.FallingCamera.description",
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
     },
     {
@@ -522,7 +543,7 @@
     },
     {
       "id": "MISC.FixHelicopterSearchlights", "type": "choice", "default": 1,
-      "choices": [ { "value": 0, "label": "Off (may flicker)" }, { "value": 1, "label": "One at a time (up to 10 s)" }, { "value": 2, "label": "All independently" } ],
+      "choices": [ { "value": 0, "label": "Off (may flicker)" }, { "value": 1, "label": "One at a time" }, { "value": 2, "label": "All independently" } ],
       "label": "@MISC.FixHelicopterSearchlights", "description": "@MISC.FixHelicopterSearchlights.description",
       "page": "advanced", "group": "@group.misc", "control": [ "cycler", "dropdown" ], "visibility": "editor", "apply": "restart"
     },

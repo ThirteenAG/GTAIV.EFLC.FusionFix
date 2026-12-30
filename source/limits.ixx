@@ -134,11 +134,69 @@ public:
 
 class Limits
 {
+    static void ExpandDentCache()
+    {
+        // CVehicleDeformation::TexCacheInit registers two callbacks that discard the dents on
+        // device loss. The texture factory can restore the pixels if the cache keeps its owners.
+        auto lost = hook::pattern("83 3D ? ? ? ? 00 75 0A E8 ? ? ? ? E9 ? ? ? ? C3");
+        auto clear = hook::pattern("56 BE ? ? ? ? 83 3E 00 74 09 56 E8 ? ? ? ? 83 C4 04 83 C6 30 81 FE ? ? ? ? 7C E7 5E C3");
+        if (lost.size() != 1 || clear.size() != 1 || injector::GetBranchDestination(lost.get_first(9)).get<void>() != clear.get_first())
+            return;
+
+        auto pool = pattern_str(to_bytes(*lost.get_first<uintptr_t>(2)));
+        auto reset = hook::pattern("83 3D " + pool + "00 0F 84 ? ? ? ? C3");
+        const bool legacy = reset.empty();
+        if (legacy)
+            reset = hook::pattern("83 3D " + pool + "00 75 05 E9 ? ? ? ? C3");
+        if (reset.size() != 1)
+            return;
+
+        constexpr size_t stride = 0x30;
+        alignas(16) static uint8_t cache[40 * stride];
+        auto oldCache = *clear.get_first<uintptr_t>(2);
+        auto oldEnd = oldCache + 16 * stride;
+        auto newCache = uintptr_t(cache);
+        auto newEnd = newCache + sizeof(cache);
+
+        // The end pointers also address unrelated globals. Only redirect the loop comparisons.
+        // Check every reference before moving any part of the cache.
+        std::vector<std::pair<void*, uintptr_t>> refs;
+        auto collect = [&](uintptr_t offset, size_t count, const char* prefix = "", const char* suffix = "")
+        {
+            const bool end = *prefix != 0;
+            auto pattern = hook::pattern(prefix + pattern_str(to_bytes((end ? oldEnd : oldCache) + offset)) + suffix);
+            if (pattern.size() != count)
+                return false;
+            pattern.for_each_result([&](hook::pattern_match match)
+            {
+                refs.emplace_back(match.get<void>(end ? 2 : 0), (end ? newEnd : newCache) + offset);
+            });
+            return true;
+        };
+
+        if (!collect(0, 12) || !collect(4, 2) || !collect(8, 3) || !collect(12, 1))
+            return;
+
+        if (!collect(0, 2, "81 FE ", "7C E7") ||
+            !collect(4, 1, legacy ? "01 3D " : "81 F9 ", "7C") ||
+            !collect(8, 1, "81 FE ", "7C") ||
+            !collect(12, 1, "81 FF ", "0F 8C"))
+            return;
+
+        for (auto [address, value] : refs)
+            injector::WriteMemory(address, value, true);
+
+        injector::MakeRET(lost.get_first());
+        injector::MakeRET(reset.get_first());
+    }
+
 public:
     Limits()
     {
         FusionFix::onInitEventAsync() += []()
         {
+            ExpandDentCache();
+
             SettingsReader reader;
 
             // Increasing all pools is not safe, leads to crashing. VehicleStruct: one per car model in memory; the car budget grows
