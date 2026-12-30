@@ -213,7 +213,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Added new tree LOD atlas based on the PC trees
 - Fixed PC grass models stuck underground
 - Increased vegetation capacity to reduce grass pop-in in dense areas
-- On Complete Edition, grass is prepared before it starts fading in. With View Distance and Detail Distance at maximum, the longest-range grass fades between 60 and 80 units
+- Grass is prepared before it starts fading in. With View Distance and Detail Distance at maximum, the longest-range grass fades between 60 and 80 units
 - Reduced draw calls on Complete Edition by grouping compatible grass clumps when temporal anti-aliasing is off
 - Fixed vehicle dents disappearing after Alt+Tab or a resolution change and increased the number of vehicles that can show dents from 16 to 40
 - Fixed jagged vehicle reflections

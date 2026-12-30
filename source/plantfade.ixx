@@ -287,34 +287,40 @@ namespace
         return std::binary_search(std::begin(hashes), std::end(hashes), *reinterpret_cast<const uint32_t*>(info + 0x3C));
     }
 
-    bool InstallPlantVisibility()
+    template<bool Legacy> bool InstallPlantVisibility()
     {
-        auto early = find_pattern("F3 0F 10 15 ? ? ? ? 0F 28 EA 85 FF 75 3F F3 0F 10 44 24 10 0F 2F D8 77 03 0F 28 C3");
-        auto map = find_pattern("F3 0F 10 1D ? ? ? ? F3 0F 10 64 24 1C F3 0F 10 54 24 20 84 C0 75 61 85 FF 74 5D");
-        auto alpha = find_pattern("F3 0F 10 0D ? ? ? ? F3 0F 58 4C 24 1C F3 0F 10 1D ? ? ? ? F3 0F 5C CA F3 0F 5E 4C 24 20");
+        hook::pattern early(Legacy ?
+            "F3 0F 10 05 ? ? ? ? 0F 28 D0 75 3F F3 0F 10 4C 24 28 0F 2F D9 77 03 0F 28 CB" :
+            "F3 0F 10 15 ? ? ? ? 0F 28 EA 85 FF 75 3F F3 0F 10 44 24 10 0F 2F D8 77 03 0F 28 C3");
+        hook::pattern map(Legacy ?
+            "F3 0F 10 05 ? ? ? ? 75 65 85 FF 74 61 80 7F 61 01 76 5B F3 0F 10 5C 24 1C" :
+            "F3 0F 10 1D ? ? ? ? F3 0F 10 64 24 1C F3 0F 10 54 24 20 84 C0 75 61 85 FF 74 5D");
+        hook::pattern alpha(Legacy ?
+            "F3 0F 10 05 ? ? ? ? F3 0F 58 44 24 18 F3 0F 5C 44 24 20 F3 0F 5E 44 24 1C" :
+            "F3 0F 10 0D ? ? ? ? F3 0F 58 4C 24 1C F3 0F 10 1D ? ? ? ? F3 0F 5C CA F3 0F 5E 4C 24 20");
         if (early.size() != 1 || map.size() != 1 || alpha.size() != 1 ||
             *early.get_first<const float*>(4) != detailFade || *map.get_first<const float*>(4) != detailFade ||
             *alpha.get_first<const float*>(4) != detailFade)
             return false;
 
         // CRenderer::ProcessEarlyReject holds the effective model distance in XMM3.
-        // Shift that distance before it copies the unchanged fade divisor to XMM5.
+        // The next instruction copies the range to XMM2 on legacy and XMM5 on CE.
         // Here and in SetupMapEntityVisibility ESI is the entity and EDI its LOD parent.
         plantVisibilityHooks[0] = safetyhook::create_mid(early.get_first(8), [](SafetyHookContext& regs)
         {
             if (IsUnlinkedPlant(regs))
             {
                 regs.xmm3.f32[0] += visibilityExtension.load(std::memory_order_relaxed);
-                regs.xmm2.f32[0] = PlantFade::PlantAlphaRange;
+                (Legacy ? regs.xmm0 : regs.xmm2).f32[0] = PlantFade::PlantAlphaRange;
             }
         });
         // CRenderer::SetupMapEntityVisibility uses both ranges for rejection, then
-        // reloads the numerator offset and divides by its saved range after pushing EBP.
+        // reloads the numerator offset. Both layouts save the divisor at ESP+1C here.
         plantVisibilityHooks[1] = safetyhook::create_mid(map.get_first(8), [](SafetyHookContext& regs)
         {
             if (IsUnlinkedPlant(regs))
             {
-                regs.xmm3.f32[0] = PlantFade::PlantAlphaRange;
+                (Legacy ? regs.xmm0 : regs.xmm3).f32[0] = PlantFade::PlantAlphaRange;
                 *reinterpret_cast<float*>(regs.esp + 0x1C) = PlantFade::PlantAlphaRange;
             }
         });
@@ -322,7 +328,7 @@ namespace
         {
             // Shift only the numerator. The saved range still divides by 50.
             if (IsUnlinkedPlant(regs))
-                regs.xmm1.f32[0] = PlantFade::PlantAlphaRange + visibilityExtension.load(std::memory_order_relaxed);
+                (Legacy ? regs.xmm0 : regs.xmm1).f32[0] = PlantFade::PlantAlphaRange + visibilityExtension.load(std::memory_order_relaxed);
         });
         return plantVisibilityHooks[0] && plantVisibilityHooks[1] && plantVisibilityHooks[2];
     }
@@ -335,19 +341,23 @@ namespace
             {
                 InstallPlantCapacities();
 
-                // Legacy supports the larger pools, but its visibility sites use different registers and stack slots.
                 auto begin = find_pattern(
-                    "83 EC 14 A1 ? ? ? ? 33 C4 89 44 24 10 53 56 8B 74 24 20 57 8B F9 E8 ? ? ? ? 66 FF 87 6C 0F 00 00");
+                    "83 EC 14 A1 ? ? ? ? 33 C4 89 44 24 10 53 56 8B 74 24 20 57 8B F9 E8 ? ? ? ? 66 FF 87 6C 0F 00 00",
+                    "83 EC 0C 56 57 8B F1 E8 ? ? ? ? 66 83 86 6C 0F 00 00 01");
                 auto composite = find_pattern(
-                    "83 EC 0C 56 8B F1 8D 4C 24 04 E8 ? ? ? ? 8B 4C 24 14 8B 54 24 18 F3 0F 10 81 10 04 00 00");
+                    "83 EC 0C 56 8B F1 8D 4C 24 04 E8 ? ? ? ? 8B 4C 24 14 8B 54 24 18 F3 0F 10 81 10 04 00 00",
+                    "83 EC 20 53 55 56 8B F1 57 8D 4C 24 10 E8 ? ? ? ? 8B 54 24 38 8B 82 D0 08 00 00");
                 auto preUpdate = find_pattern(
-                    "56 57 8B F9 6A 00 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? 66 FF 87 6C 0F 00 00");
+                    "56 57 8B F9 6A 00 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? 66 FF 87 6C 0F 00 00",
+                    "56 57 8B F1 6A 00 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? 66 83 86 6C 0F 00 00 01");
                 // CPlantMgr::ReloadConfig reads the PC Detail fade before deriving its native ranges.
                 auto reloadConfig = find_pattern(
-                    "55 8B EC 83 E4 F0 F3 0F 10 05 ? ? ? ? F3 0F 59 05 ? ? ? ? 83 EC 14 F3 0F 58 05 ? ? ? ? 53 56 8B F1 57 F3 0F 11 46 14");
+                    "55 8B EC 83 E4 F0 F3 0F 10 05 ? ? ? ? F3 0F 59 05 ? ? ? ? 83 EC 14 F3 0F 58 05 ? ? ? ? 53 56 8B F1 57 F3 0F 11 46 14",
+                    "55 8B EC 83 E4 F0 F3 0F 10 05 ? ? ? ? F3 0F 59 05 ? ? ? ? F3 0F 58 05 ? ? ? ? 83 EC 14 53 56 8B F1 F3 0F 11 46 14");
                 // CRenderer::ConstructRenderList applies ms_globalLodDistScale to the per-list LOD.
                 auto globalLodDistScale = find_pattern(
-                    "F3 0F 59 05 ? ? ? ? 83 C4 04 F3 0F 11 86 34 09 00 00 F3 0F 59 0D ? ? ? ? F3 0F 11 0D");
+                    "F3 0F 59 05 ? ? ? ? 83 C4 04 F3 0F 11 86 34 09 00 00 F3 0F 59 0D ? ? ? ? F3 0F 11 0D",
+                    "F3 0F 59 0D ? ? ? ? F3 0F 11 8E 34 09 00 00 F3 0F 59 05 ? ? ? ? F3 0F 11 05");
 
                 if (begin.size() != 1 || preUpdate.size() != 1 || composite.size() != 1 || reloadConfig.size() != 1 ||
                     globalLodDistScale.size() != 1 || !ResolveMainViewport())
@@ -359,10 +369,13 @@ namespace
                     reinterpret_cast<decltype(CViewportManager__ComputeCompositeRenderSettings)>(composite.get_first());
                 detailFade = *reloadConfig.get_first<const float*>(10);
                 CRenderer__ms_globalLodDistScale = *globalLodDistScale.get_first<const float*>(4);
+                // BeginUpdate reserves 12 bytes on legacy and 20 on Complete Edition.
+                const bool legacy = *begin.get_first<uint8_t>(2) == 0x0C;
                 plantMgrBeginUpdateHook = safetyhook::create_inline(begin.get_first(), BeginUpdateWithPlantPreparation);
                 plantMgrPreUpdateOnceForNewCameraPosInternalHook =
                     safetyhook::create_inline(preUpdate.get_first(), PreUpdateWithPlantPreparation);
-                const bool installed = plantMgrBeginUpdateHook && plantMgrPreUpdateOnceForNewCameraPosInternalHook && InstallPlantVisibility();
+                const bool installed = plantMgrBeginUpdateHook && plantMgrPreUpdateOnceForNewCameraPosInternalHook &&
+                    (legacy ? InstallPlantVisibility<true>() : InstallPlantVisibility<false>());
                 if (!installed)
                 {
                     for (auto& hook : plantVisibilityHooks)
