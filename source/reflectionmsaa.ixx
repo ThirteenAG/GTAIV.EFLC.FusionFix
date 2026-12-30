@@ -47,7 +47,7 @@ private:
     {
         ReflectionMapColourRT = nullptr;
         exterior = nullptr;
-        SAFE_RELEASE(exteriorCopy);
+        ReleaseExteriorTarget();
 
         if (mQuadVertexBuffer)
         {
@@ -62,7 +62,7 @@ private:
         }
     }
 
-    static void __fastcall OnDeviceReset()
+    static void CreateResources()
     {
         auto pDevice = rage::grcDevice::GetD3DDevice();
         if (!pDevice)
@@ -121,8 +121,50 @@ private:
 
     static inline SafetyHookInline shCRenderPhaseInteriorReflection_AddToDrawList;
     static inline float* interiorOverride;
-    static inline IDirect3DTexture9* exteriorCopy;
+    static inline rage::grcRenderTargetPC* exteriorRT;
     static inline IDirect3DTexture9* exterior;
+
+    static void ReleaseExteriorTarget()
+    {
+        if (exteriorRT)
+        {
+            exteriorRT->Destroy();
+            exteriorRT = nullptr;
+        }
+    }
+
+    // Locking another target inside the reflection pass would overwrite IV's saved viewport.
+    static void PrepareExteriorCopy()
+    {
+        auto target = ReflectionMapColourRT;
+        if (!target || !target->mWidth || !target->mHeight || target->mFormat == rage::GRCFMT_UNKNOWN)
+            return;
+
+        if (exteriorRT)
+        {
+            if (exteriorRT->mWidth == target->mWidth && exteriorRT->mHeight == target->mHeight &&
+                exteriorRT->mFormat == target->mFormat && exteriorRT->mD3DTexture)
+                return;
+            ReleaseExteriorTarget();
+        }
+
+        rage::grcRenderTargetDesc desc{};
+        desc.field_0 = 1;
+        desc.field_12 = 1;
+        desc.field_24 = false;
+        desc.mFormat = target->mFormat;
+        const auto bits = rage::getD3DTextureFormat(desc.mFormat) == D3DFMT_A16B16G16R16F ? 64 : 32;
+        auto factory = rage::grcTextureFactory::GetInstance();
+        exteriorRT = factory->CreateRenderTarget("ReflectionExteriorCopy", 3, target->mWidth, target->mHeight, bits, &desc);
+        if (!exteriorRT)
+            return;
+
+        rage::grcDevice::grcResolveFlags flags{};
+        factory->LockRenderTarget(0, exteriorRT, nullptr);
+        factory->UnlockRenderTarget(0, &flags);
+        if (!exteriorRT->mD3DTexture)
+            ReleaseExteriorTarget();
+    }
 
     // The exterior resolve stays readable until the interior target is unlocked.
     // Without MSAA the two phases write to the same texture, so save level zero.
@@ -145,21 +187,13 @@ private:
             {
                 exterior = target->mD3DTexture;
             }
-            else
+            else if (exteriorRT && exteriorRT->mD3DTexture && exteriorRT->mWidth == desc.Width && exteriorRT->mHeight == desc.Height)
             {
-                D3DSURFACE_DESC saved{};
-                if (exteriorCopy && (FAILED(exteriorCopy->GetLevelDesc(0, &saved)) ||
-                    saved.Width != desc.Width || saved.Height != desc.Height || saved.Format != desc.Format))
-                    SAFE_RELEASE(exteriorCopy);
-
-                if (!exteriorCopy)
-                    device->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, desc.Format, D3DPOOL_DEFAULT, &exteriorCopy, nullptr);
-
                 IDirect3DSurface9* copy = nullptr;
-                if (exteriorCopy && SUCCEEDED(exteriorCopy->GetSurfaceLevel(0, &copy)))
+                if (SUCCEEDED(exteriorRT->mD3DTexture->GetSurfaceLevel(0, &copy)))
                 {
                     if (SUCCEEDED(device->StretchRect(surface, nullptr, copy, nullptr, D3DTEXF_NONE)))
-                        exterior = exteriorCopy;
+                        exterior = exteriorRT->mD3DTexture;
                     copy->Release();
                 }
             }
@@ -467,6 +501,13 @@ private:
         }
     }
 
+    static void __fastcall OnDeviceReset()
+    {
+        CreateResources();
+        if (shCRenderPhaseInteriorReflection_AddToDrawList && ShaderWarmUp::reflectionSamples.load() == D3DMULTISAMPLE_NONE)
+            PrepareExteriorCopy();
+    }
+
     static void Init()
     {
         static bool bInitialized = false;
@@ -482,7 +523,7 @@ private:
         rage::grcDevice::RegisterDeviceCallbacks(OnLostCB, OnResetCB);
 
         LoadBlurShaders(pDevice);
-        OnDeviceReset();
+        CreateResources();
 
         bInitialized = true;
     }
@@ -534,6 +575,13 @@ public:
                 // PC moved the blend to the lower mips. Use the ordinary blur there once level zero is combined.
                 if (shCRenderPhaseInteriorReflection_AddToDrawList && !msaa)
                     injector::WriteMemory<uint32_t>(mip.get_first(10), 0, true);
+            }
+
+            if (!msaa && shCRenderPhaseInteriorReflection_AddToDrawList)
+            {
+                FusionFix::onEndScene() += PrepareExteriorCopy;
+                FusionFix::onBeforeRenderTargetReset() += ReleaseExteriorTarget;
+                FusionFix::onBeforeReset() += ReleaseExteriorTarget;
             }
 
             if (msaa || shCRenderPhaseInteriorReflection_AddToDrawList)
