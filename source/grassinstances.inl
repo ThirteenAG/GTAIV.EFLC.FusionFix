@@ -10,7 +10,7 @@ namespace GrassInstances
     constexpr unsigned Window = 16;
     constexpr unsigned AuditInterval = 256;
 
-    bool fault = false, temporal = true;
+    bool fault = false;
     unsigned collections = 0;
     thread_local bool recordingState;
     void __fastcall ExecuteNative(uint8_t* command, void*);
@@ -31,6 +31,14 @@ namespace GrassInstances
         default:
             return false;
         }
+    }
+
+    bool UsesCameraMotion(void* entity)
+    {
+        if (!entity || !EntityLights::pModelInfos)
+            return false;
+        auto info = EntityLights::ModelInfo(reinterpret_cast<uintptr_t>(entity));
+        return info && !*reinterpret_cast<uintptr_t*>(info + 8) && IsGrass(*reinterpret_cast<uint32_t*>(info + 0x3C));
     }
 
     DWORD renderThread = 0;
@@ -382,7 +390,7 @@ namespace GrassInstances
         }
 
         // The previous clip registers are not written by the world upload.
-        // Read them once per clump. Temporal tracking already bypasses this path.
+        // Keep them for ordinary replay if the instanced draw fails.
         if (!e->skipped && FAILED(device->GetVertexShaderConstantF(240, e->previous, 4)))
             return false;
         auto& instance = part->instances[part->count++];
@@ -457,6 +465,9 @@ namespace GrassInstances
                     auto& src = part.instances[j];
                     auto& dst = instances[j];
                     dst = src.transform;
+                    // The instanced vertex shader reads v12..15 instead of the
+                    // single previous transform that the temporal draw hook sets.
+                    TemporalAA::ReprojectGrass(dst.clip, dst.previous);
                     dst.world[3] = src.alpha[0];
                     dst.world[7] = src.globals[2];
                     dst.world[11] = src.globals[6];
@@ -698,7 +709,7 @@ namespace GrassInstances
         const unsigned end = runs[length - 1].end;
         grouping = length > 1;
         grass = true;
-        collecting = end - runs->first >= 3 && !fault && !temporal;
+        collecting = end - runs->first >= 3 && !fault;
         unsigned r = 0;
         for (unsigned i = runs->first; i < end; ++i)
         {
@@ -748,7 +759,7 @@ namespace GrassInstances
             runs[size++] = { first, i, model, i - first };
         }
         unsigned begin = size, end = 0;
-        if (size > 1 && !fault && !temporal && !cacheDisabled)
+        if (size > 1 && !fault && !cacheDisabled)
         {
             for (unsigned i = 0; i < size; ++i)
             {
@@ -795,7 +806,7 @@ namespace GrassInstances
         auto execute = (*reinterpret_cast<Execute**>(command))[1];
         if (GetCurrentThreadId() != renderThread || grass)
             return ExecuteNative(command, nullptr);
-        if (!temporal && !fault && !recordingState && execute == executeEntity && ((PlantFade::Read<unsigned>(command, 4) >> 14) & 0x7ff) == 4 &&
+        if (!fault && !recordingState && execute == executeEntity && ((PlantFade::Read<unsigned>(command, 4) >> 14) & 0x7ff) == 4 &&
             !(command[54] & 3) && EntityLights::pModelInfos)
         {
             auto model = PlantFade::Read<uint16_t>(command, 48);
@@ -810,7 +821,7 @@ namespace GrassInstances
                     {
                         const auto& prev = pending[count - 1];
                         if (count == Limit || prev.command + 64 != command || prev.material != material ||
-                            (prev.model != model && (count >= Window || fault || temporal || cacheDisabled)))
+                            (prev.model != model && (count >= Window || fault || cacheDisabled)))
                             Drain();
                         else if (count == Window)
                         {
@@ -1212,11 +1223,10 @@ namespace GrassInstances
     {
         if (!InstallCE() && !InstallLegacy())
             return false;
+        TemporalAA::UsesCameraMotion = UsesCameraMotion;
         FusionFix::onEndScene() += []
         {
             renderThread = GetCurrentThreadId();
-            static auto aa = FusionFixSettings.GetRef("PREF_ANTIALIASING");
-            temporal = aa && TemporalAA::IsTemporalAntialiasing(aa->get());
             collections = 0;
         };
         FusionFix::onBeforeReset() += []

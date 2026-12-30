@@ -214,7 +214,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Fixed PC grass models stuck underground
 - Increased vegetation capacity to reduce grass pop-in in dense areas
 - Grass is prepared before it starts fading in. With View Distance and Detail Distance at maximum, the longest-range grass fades between 60 and 80 units
-- Reduced draw calls by grouping compatible grass clumps when temporal anti-aliasing is off
+- Reduced draw calls by grouping compatible grass clumps, including with TAA, DLAA and FSR
 - Fixed vehicle dents disappearing after Alt+Tab or a resolution change and increased the number of vehicles that can show dents from 16 to 40
 - Fixed jagged vehicle reflections
 - LOD lights now appear at the appropriate time and can render in cutscene, like on the console version
