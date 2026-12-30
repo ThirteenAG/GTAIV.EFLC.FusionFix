@@ -9,6 +9,7 @@ import comvars;
 import natives;
 import settings;
 import shaders;
+import plantfade;
 
 namespace CTaskComplexGangDriveby
 {
@@ -1603,6 +1604,7 @@ public:
         FusionFix::onInitEvent() += []()
         {
             DrawListEnd::Install();
+            InstallGrassInstances();
 
             auto pattern = hook::pattern("83 EC 08 53 55 8B D9 56 57 8D 83 5C 04 00 00 50 8D 4C 24 14 E8 ? ? ? ? 83 BB 48 04 00 00 08");
             if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59

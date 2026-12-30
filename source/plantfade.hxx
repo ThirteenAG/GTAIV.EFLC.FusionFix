@@ -11,7 +11,8 @@ namespace PlantFade
 {
     // Maximum IDE distance of vegetation referenced by vanilla's surface rules.
     constexpr float MaxAuthoredPlantDistance = 20.0f;
-    constexpr float FadeWidthScale = 0.4f; // W=50 gives Xbox's 20-unit fade.
+    constexpr float FixedFadeWidth = 20.0f;
+    constexpr float PlantAlphaRange = FixedFadeWidth / 0.4f; // Shader keeps the last 40% of object alpha.
     constexpr float MinimumMargin = 5.0f;
 
     struct Ranges
@@ -29,7 +30,7 @@ namespace PlantFade
 
         const float original = 20.0f + 0.5f * detailFade;
         const float required = MaxAuthoredPlantDistance * multiplier +
-            FadeWidthScale * detailFade + MinimumMargin;
+            FixedFadeWidth + MinimumMargin;
         const float generation = std::max(original, required);
         const float squared = generation * generation;
         if (!std::isfinite(squared) || !std::isfinite(generation + 40.0f))

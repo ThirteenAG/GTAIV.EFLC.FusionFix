@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <dxgi1_4.h>
+#include <cmath>
 #include <span>
 #include <unordered_map>
 #include <deque>
@@ -638,6 +639,164 @@ export namespace LoadingScreenWork
     std::atomic<uint32_t> nResourcesLoaded{ 0 };
 }
 
+// CE keeps a system-memory copy of static grcVertexBufferD3D data. Change only the
+// normal and BGR there, then let the game's next upload reuse the existing buffer.
+namespace GrassLighting
+{
+    // FNV-1a of each complete PC stream keeps custom models untouched. PC+ normals
+    // point towards a fitted local target. Some low-detail streams contain two clumps.
+    struct Section
+    {
+        uint32_t count;
+        uint64_t hash;
+        float target[3];
+        uint32_t split = 0;
+        float second[3]{};
+        bool uniformColour = false;
+    };
+
+    constexpr Section sections[] = {
+        // cj_proc_plant_1
+        { 812, 0xE327D117119EF825ull, { 0.135622874f, -0.060050342f, 1.056036830f } },
+        { 72, 0xC22F23221DAE1791ull, { 0.100624673f, -0.234276399f, 1.286750555f } },
+        { 560, 0xAF94491B5E94A3B5ull, { 0.084041074f, -0.278205365f, 1.464943409f } },
+        { 544, 0x8363CC62B84B5F7Dull, { 0.047180459f, 0.035760798f, 1.219323874f } },
+        { 24, 0x8C243377CAF743BDull, { 0.386401594f, 0.306348681f, 1.243361115f } },
+        // cj_proc_plant_14
+        { 654, 0x8E0376A52185742Dull, { 0.112868980f, 0.043822784f, 1.245994329f } },
+        { 780, 0x266F2C81FFC967E1ull, { 0.240060836f, 0.054335434f, 1.351740360f } },
+        { 34, 0x56D8D22259D7EB71ull, { 0.121930361f, 0.034989666f, 1.119223714f } },
+        { 24, 0xFD61EC5042C26F1Dull, { -0.243728533f, -0.180433154f, 1.140178084f } },
+        { 48, 0x5614CFBBC4694241ull, { 0.621670425f, 0.049777325f, 1.373387575f }, 24, { -0.392249584f, 0.544696987f, 0.921740770f } },
+        // cj_proc_plant_28
+        { 490, 0x74A770876C4A6A95ull, { 0.289039999f, 0.046976205f, 1.210601330f } },
+        { 656, 0x24D92CE21403CAD9ull, { 0.233757913f, 0.042512868f, 1.371968985f } },
+        // cj_proc_plant_29
+        { 870, 0xEC4A7D7AFE740815ull, { 0.162841469f, -0.012060776f, 1.280777812f } },
+        { 866, 0x20149128C402690Dull, { 0.148319393f, 0.081089005f, 1.202532053f } },
+        { 48, 0x5F13F8198DB7E6E5ull, { -0.208070189f, 0.466260076f, 1.087865829f }, 24, { 0.047361650f, -0.418973356f, 1.111721754f } },
+        // cj_proc_plant_30
+        { 528, 0xDFC26BEC7739A48Dull, { 0.168922141f, 0.080292672f, 1.311597347f } },
+        { 592, 0x34806D458130E0FDull, { 0.212540895f, 0.019929085f, 1.322870970f } },
+        { 26, 0x1C0195E77E5733A1ull, { -0.099237397f, 0.580756843f, 0.967290044f }, 12, { -0.036121707f, -0.112238698f, 0.767758965f } },
+        { 48, 0xE3A94DA00A158241ull, { -0.149619415f, -0.653780401f, 0.657379866f }, 24, { 0.268689334f, 0.459986448f, 0.878473818f } },
+        { 48, 0x595F660D0CADD1C5ull, { -0.035640109f, 0.585409164f, 1.067182660f }, 24, { 0.400328636f, 0.291828483f, 1.189683557f } },
+        // cj_proc_plant_5
+        { 672, 0xFB3265A2820A14CDull, { 0.327274770f, -0.046736993f, 1.489376426f } },
+        { 596, 0x3BB09DA1070A39CDull, { 0.283835173f, -0.163656384f, 1.585311294f } },
+        { 24, 0x9867FBABE8A38831ull, { 0.186816797f, 0.533958495f, 0.858101845f } },
+        { 48, 0xBC68E0E562EF40E5ull, { 0.941614866f, -0.171723366f, 1.152805448f }, 24, { -0.458404809f, -0.313824236f, 1.388341546f } },
+        // cj_proc_plant_6
+        { 468, 0x99EA8AD5A7A53DCDull, { 0.259635627f, 0.013367920f, 1.802477121f } },
+        { 596, 0x78D60304670E5A45ull, { 0.143442497f, 0.043629814f, 1.772785187f } },
+        // weedpatch_md_ingame
+        { 2252, 0xA3DCFC78F69763D9ull, { 0.201667249f, 0.334820449f, 2.359555960f }, 0, {}, true },
+        { 680, 0xE5387204A20C31CDull, { 0.209387630f, 0.255201757f, 1.425864697f }, 0, {}, true },
+    };
+
+    struct Buffer
+    {
+        uint8_t* vertices;
+        const Section* section;
+        std::vector<std::array<uint8_t, 15>> original;
+
+        void Apply(int mode) const
+        {
+            for (size_t i = 0; i < original.size(); ++i)
+            {
+                auto vertex = vertices + i * 36;
+                if (mode != 1)
+                {
+                    memcpy(vertex + 12, original[i].data(), 15);
+                    continue;
+                }
+
+                auto target = section->split && i >= section->split ? section->second : section->target;
+                float normal[3];
+                memcpy(normal, vertex, sizeof(normal));
+                float lengthSq = 0.0f;
+                for (int j = 0; j < 3; ++j)
+                {
+                    normal[j] = target[j] - normal[j];
+                    lengthSq += normal[j] * normal[j];
+                }
+                float scale = 1.0f / std::sqrt(lengthSq);
+                for (auto& component : normal)
+                    component *= scale;
+                memcpy(vertex + 12, normal, sizeof(normal));
+
+                // Preserve baked colour variation except on weedpatch. Alpha controls coverage.
+                auto colour = original[i].data() + 12;
+                if (section->uniformColour || (colour[0] == 255 && colour[1] == 255 && colour[2] == 255))
+                    memset(vertex + 24, 150, 3);
+            }
+        }
+    };
+
+    std::unordered_map<uintptr_t, Buffer> buffers;
+    void(__thiscall* SetUploadPending)(uintptr_t, bool) = nullptr;
+    int mode = 1;
+
+    void Init(void** vtable)
+    {
+        // Slot 8 checks the upload flag in slot 9 and clears it with slot 10.
+        constexpr uint8_t setter[] = { 0x0F, 0xB6, 0x44, 0x24, 0x04, 0xC1, 0xE0, 0x08, 0x33, 0x41, 0x28,
+            0x25, 0x00, 0x01, 0x00, 0x00, 0x31, 0x41, 0x28, 0xC2, 0x04, 0x00 };
+        if (memcmp(vtable[10], setter, sizeof(setter)))
+            return;
+
+        SetUploadPending = reinterpret_cast<decltype(SetUploadPending)>(vtable[10]);
+    }
+
+    // Called under EarlyUploads::ListLock, after the resource constructor keeps the vertices.
+    void Track(uintptr_t buffer)
+    {
+        if (!SetUploadPending || *reinterpret_cast<uint8_t*>(buffer + 7) || *reinterpret_cast<uint32_t*>(buffer + 0xC) != 36)
+            return;
+        auto count = *reinterpret_cast<uint16_t*>(buffer + 4);
+        auto vertices = *reinterpret_cast<uint8_t**>(buffer + 0x20);
+        auto first = std::find_if(std::begin(sections), std::end(sections), [count](const Section& s) { return s.count == count; });
+        if (!vertices || first == std::end(sections))
+            return;
+
+        uint64_t hash = 14695981039346656037ull;
+        for (auto byte : std::span(vertices, count * 36u))
+            hash = (hash ^ byte) * 1099511628211ull;
+        for (; first != std::end(sections); ++first)
+        {
+            if (first->count != count || first->hash != hash)
+                continue;
+            auto& entry = buffers[buffer];
+            entry.vertices = vertices;
+            entry.section = first;
+            entry.original.resize(count);
+            for (size_t i = 0; i < count; ++i)
+                memcpy(entry.original[i].data(), vertices + i * 36 + 12, 15);
+            if (mode == 1)
+                entry.Apply(mode);
+            return;
+        }
+    }
+
+    void EndFrame(SRWLOCK& lock)
+    {
+        static auto setting = FusionFixSettings.GetRef("PREF_GRASS_LIGHTING");
+        if (!SetUploadPending || !setting || mode == setting->get())
+            return;
+
+        AcquireSRWLockExclusive(&lock);
+        mode = setting->get();
+        for (auto& [buffer, entry] : buffers)
+        {
+            if (*reinterpret_cast<uint8_t**>(buffer + 0x20) != entry.vertices)
+                continue;
+            entry.Apply(mode);
+            SetUploadPending(buffer, true);
+        }
+        ReleaseSRWLockExclusive(&lock);
+    }
+}
+
 // The game makes a model's Direct3D vertex and index buffers when the model is first drawn and a texture's Direct3D
 // texture when it is first bound, on the render thread in the middle of the frame, as many as the frame happens to
 // need. Whatever comes into view for the first time, after a load, when the camera turns or on leaving an interior,
@@ -675,6 +834,8 @@ namespace EarlyUploads
         AcquireSRWLockExclusive(&ListLock);
         if (auto waiting = Waiting.find(resource); waiting == Waiting.end() || waiting->second != kind)
         {
+            if (kind == Kind::VertexBuffer)
+                GrassLighting::Track(resource);
             Waiting[resource] = kind;
             Queue.push_back({ resource, kind });
         }
@@ -687,6 +848,7 @@ namespace EarlyUploads
         AcquireSRWLockExclusive(&Lock);
         AcquireSRWLockExclusive(&ListLock);
         Waiting.erase(resource);
+        GrassLighting::buffers.erase(resource);
         ReleaseSRWLockExclusive(&ListLock);
         ReleaseSRWLockExclusive(&Lock);
     }
@@ -1667,8 +1829,12 @@ public:
                         }));
                     }
 
+                    if (EarlyUploads::shDestroyVertexBuffer && lockHooks[0] && lockHooks[1] && lockHooks[2])
+                        GrassLighting::Init(vertexBuffer);
+
                     FusionFix::onEndScene() += []()
                     {
+                        GrassLighting::EndFrame(EarlyUploads::ListLock);
                         EarlyUploads::EndFrame();
                     };
 

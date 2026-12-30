@@ -335,6 +335,8 @@
   "Tone Mapping": "Tone Mapping",
   "TranspMapMenu": "Transparenter Kartenhintergrund im Menü",
   "Tree Alpha": "Baumtransparenz",
+  "Grass Lighting": "Grasbeleuchtung",
+  "MISC.GrassLighting.description": "PC verwendet die ursprünglichen Normalen und Vertexfarben der PC-Version. PC+ hellt das Gras auf.",
   "TreeFX": "Baumbeleuchtung",
   "Turn Indicators": "Blinker",
   "TURNINDICATORS.LeftIndicatorKey": "Taste für linken Blinker",

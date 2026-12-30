@@ -335,6 +335,8 @@
   "Tone Mapping": "Mappatura dei toni",
   "TranspMapMenu": "Menu della mappa trasparente",
   "Tree Alpha": "Trasparenza degli alberi",
+  "Grass Lighting": "Illuminazione dell’erba",
+  "MISC.GrassLighting.description": "PC usa le normali e i colori dei vertici originali della versione PC. PC+ schiarisce l’erba.",
   "TreeFX": "Illuminazione degli alberi",
   "Turn Indicators": "Indicatori di direzione",
   "TURNINDICATORS.LeftIndicatorKey": "Tasto indicatore sinistro",

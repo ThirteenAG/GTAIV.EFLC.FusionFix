@@ -335,6 +335,8 @@
   "Tone Mapping": "Тональное отображение",
   "TranspMapMenu": "Прозрачное меню карты",
   "Tree Alpha": "Прозрачность деревьев",
+  "Grass Lighting": "Освещение травы",
+  "MISC.GrassLighting.description": "ПК использует исходные нормали и цвета вершин ПК-версии. ПК+ делает траву светлее.",
   "TreeFX": "Освещение деревьев",
   "Turn Indicators": "Указатели поворота",
   "TURNINDICATORS.LeftIndicatorKey": "Клавиша левого поворотника",

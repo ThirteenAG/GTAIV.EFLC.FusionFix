@@ -149,6 +149,13 @@
       "presets": { "vanilla": 0, "recommended": 1, "enhanced": 1 }
     },
     {
+      "id": "MISC.GrassLighting", "type": "choice", "default": 1,
+      "choices": [ { "value": 0, "label": "PC" }, { "value": 1, "label": "PC+" } ],
+      "label": "@Grass Lighting", "description": "@MISC.GrassLighting.description",
+      "page": "display", "group": "@group.image", "control": [ "cycler", "dropdown" ],
+      "presets": { "vanilla": 0, "recommended": 1, "enhanced": 1 }
+    },
+    {
       "id": "MISC.TreeAlpha", "type": "choice", "default": 0,
       "choices": [ { "value": 0, "label": "PC" }, { "value": 1, "label": "PC+" }, { "value": 2, "label": "Console" } ],
       "label": "@Tree Alpha", "description": "@MISC.TreeAlpha.description",

@@ -2,11 +2,17 @@ module;
 
 #include <common.hxx>
 #include "plantfade.hxx"
-#include <fstream>
+#include <d3d9.h>
+#include <wrl/client.h>
+#include <cmath>
+#include <unordered_map>
 
 export module plantfade;
 
 import common;
+import comvars;
+import settings;
+import temporal;
 
 namespace
 {
@@ -22,37 +28,53 @@ namespace
     void(__thiscall* CViewportManager_ComputeCompositeRenderSettings)(void*, void*, void*, CRenderSettings*) = nullptr;
     void* gVpMan = nullptr;
     void** gameViewport = nullptr;
-    float* detailFade = nullptr;
-    float* rendererScale = nullptr;
+    const float* detailFade = nullptr;
+    const float* CRenderer_ms_globalLodDistScale = nullptr;
     SafetyHookInline plantMgrBeginUpdateHook;
     SafetyHookInline plantMgrPreUpdateOnceForNewCameraPosInternalHook;
-    std::ofstream diagnostics;
 
     constexpr uint32_t PlantTriangleCapacity = 4096;
-    constexpr uint32_t ProcObjectCapacity = 1024;
+    constexpr uint32_t ProcObjectCapacity = 2500;
     constexpr uint32_t NativeProcObjectCapacity = 512;
+    constexpr size_t PendingProcObjectsOffset = 0x5220;
+
+    struct CListItem
+    {
+        CListItem* next;
+        CListItem* previous;
+    };
 
     struct CEntityItem
     {
-        CEntityItem* next;
-        CEntityItem* previous;
+        CListItem links;
         void* entity;
         void* triangle;
         void* sourceEntity;
         uint8_t usesMatrix;
         uint8_t padding[3];
     };
+    static_assert(offsetof(CEntityItem, links) == 0);
     static_assert(sizeof(CEntityItem) == 24);
+    constexpr size_t ProcObjectFreeListOffset = 8 + NativeProcObjectCapacity * sizeof(CEntityItem);
 
     struct CList
     {
         uint32_t count;
-        CEntityItem* head;
-        CEntityItem* tail;
+        CListItem* head;
+        CListItem* tail;
     };
     static_assert(sizeof(CList) == 12);
 
-    int(__thiscall* CList_AddItem)(CList*, CEntityItem*) = nullptr;
+    struct PendingProcObjects
+    {
+        uint32_t limit;
+        void* entries;
+        uint16_t count;
+        uint16_t capacity;
+    };
+    static_assert(sizeof(PendingProcObjects) == 12);
+
+    int(__thiscall* CList_AddItem)(CList*, CListItem*) = nullptr;
     SafetyHookInline procObjectManInitSessionHook;
     // CProcObjectMan::ShutdownSession returns active records and clears the free list without
     // freeing its nodes. These records must survive session and camera resets.
@@ -64,17 +86,23 @@ namespace
         if (!result)
             return result;
 
-        auto* nativeItems = reinterpret_cast<CEntityItem*>(static_cast<uint8_t*>(manager) + 8);
-        auto* freeList = reinterpret_cast<CList*>(nativeItems + NativeProcObjectCapacity);
+        auto* bytes = static_cast<uint8_t*>(manager);
+        auto* pending = reinterpret_cast<PendingProcObjects*>(bytes + PendingProcObjectsOffset);
+        if (!pending->entries || pending->count != 0 ||
+            pending->limit != NativeProcObjectCapacity || pending->capacity != NativeProcObjectCapacity)
+            return result;
+
+        auto* nativeItems = reinterpret_cast<CEntityItem*>(bytes + 8);
+        auto* freeList = reinterpret_cast<CList*>(bytes + ProcObjectFreeListOffset);
         // InitSession pushes the inline array in order. Do not attach our slab if
         // another pool modification changed the layout or already extended the list.
-        if (freeList->count != NativeProcObjectCapacity || freeList->tail != nativeItems)
+        if (freeList->count != NativeProcObjectCapacity || freeList->tail != &nativeItems[0].links)
             return result;
         auto* item = freeList->head;
-        CEntityItem* previous = nullptr;
+        CListItem* previous = nullptr;
         for (size_t i = NativeProcObjectCapacity; i != 0; --i)
         {
-            if (item != nativeItems + i - 1 || item->previous != previous)
+            if (item != &nativeItems[i - 1].links || item->previous != previous)
                 return result;
             previous = item;
             item = item->next;
@@ -85,12 +113,15 @@ namespace
         for (auto& extra : extraProcObjects)
         {
             extra = {};
-            CList_AddItem(freeList, &extra);
+            CList_AddItem(freeList, &extra.links);
         }
-        if (diagnostics)
-            diagnostics << "Procedural object records=" << freeList->count << std::endl;
+        // Publish both queue limits only after the matching live records are available.
+        pending->limit = ProcObjectCapacity;
+        pending->capacity = ProcObjectCapacity;
         return result;
     }
+
+    #include "grassinstances.inl"
 
     void InstallPlantCapacities()
     {
@@ -106,14 +137,12 @@ namespace
         if (triangles.size() != 1 || init.size() != 1 || pending.size() != 1)
         {
             OutputDebugStringA("FusionFix plant capacities: unsupported executable signatures\n");
-            if (diagnostics) diagnostics << "Plant capacity signatures unavailable" << std::endl;
             return;
         }
         const bool legacy = *init.get_first<uint8_t>(3) == 0x57;
         if (pending.get_first<uint8_t>() != init.get_first<uint8_t>(legacy ? 0x66 : 0x74))
         {
             OutputDebugStringA("FusionFix plant capacities: unexpected InitSession layout\n");
-            if (diagnostics) diagnostics << "Plant capacity layout mismatch" << std::endl;
             return;
         }
 
@@ -126,12 +155,9 @@ namespace
         // CPlantMgr::Initialise supplies the capacity used by ReloadConfig for the
         // triangle array and both render copies, including their linked indices.
         injector::WriteMemory<uint32_t>(triangles.get_first(3), PlantTriangleCapacity, true);
-        // InitSession uses the same value for the enqueue limit and array capacity.
-        // Each pending addition occupies 32 bytes; allocation must match both.
+        // InitSession allocates 32 bytes per pending addition. The session hook
+        // raises the capacity fields after validating the native record list.
         injector::WriteMemory<uint32_t>(pending.get_first(1), ProcObjectCapacity * 32, true);
-        injector::WriteMemory<uint32_t>(pending.get_first(legacy ? 17 : 21), ProcObjectCapacity, true);
-        if (diagnostics)
-            diagnostics << "Plant capacities installed: triangles=4096 objects=1024 pending=1024" << std::endl;
     }
 
     // The viewport manager stores the composite settings after the plant update.
@@ -141,15 +167,16 @@ namespace
         auto* viewport = *gameViewport;
         auto* phase = PlantFade::FindMainScenePhase(viewport, [](void* value)
         {
+            using GetDrawListType = int(__thiscall*)(void*);
             const auto vtable = *static_cast<void***>(value);
-            return reinterpret_cast<int(__thiscall*)(void*)>(vtable[9])(value);
+            return reinterpret_cast<GetDrawListType>(vtable[9])(value);
         });
         if (!phase)
             return std::nullopt;
 
         CRenderSettings settings{};
         CViewportManager_ComputeCompositeRenderSettings(gVpMan, viewport, phase, &settings);
-        const float multiplier = settings.lodMultiplier * *rendererScale;
+        const float multiplier = settings.lodMultiplier * *CRenderer_ms_globalLodDistScale;
         if (!std::isfinite(multiplier) || multiplier <= 0.0f)
             return std::nullopt;
         return multiplier;
@@ -159,44 +186,17 @@ namespace
     {
         const auto multiplier = MainCameraMultiplier();
         if (!multiplier)
-        {
-            static bool reported = false;
-            if (diagnostics && !reported)
-            {
-                diagnostics << "Main scene unavailable; retaining native ranges" << std::endl;
-                reported = true;
-            }
             return;
-        }
         const auto ranges = PlantFade::CalculateRanges(*detailFade, *multiplier);
         if (!ranges)
             return;
         PlantFade::ApplyRanges(manager, *ranges);
-
-        if (diagnostics)
-        {
-            static ULONGLONG lastWrite = 0;
-            static float lastDetail = -1.0f, lastMultiplier = -1.0f;
-            const auto now = GetTickCount64();
-            if ((!lastWrite || now - lastWrite >= 1000) &&
-                (lastDetail != *detailFade || lastMultiplier != *multiplier))
-            {
-                diagnostics << "W=" << *detailFade << " mainM=" << *multiplier
-                    << " generation=" << ranges->generation
-                    << " discovery=" << ranges->discovery
-                    << " minimumNominalMargin=" << ranges->generation -
-                        (20.0f * *multiplier + 0.4f * *detailFade) << std::endl;
-                lastWrite = now;
-                lastDetail = *detailFade;
-                lastMultiplier = *multiplier;
-            }
-        }
     }
 
-    char __fastcall BeginUpdateWithPlantPreparation(void* manager, void*, const void* cameraPosition)
+    bool __fastcall BeginUpdateWithPlantPreparation(void* manager, void*, const void* cameraPosition)
     {
         UpdateRanges(manager);
-        return plantMgrBeginUpdateHook.unsafe_thiscall<char>(manager, cameraPosition);
+        return plantMgrBeginUpdateHook.unsafe_thiscall<bool>(manager, cameraPosition);
     }
 
     char __fastcall PreUpdateWithPlantPreparation(void* manager, void*, const void* cameraPosition)
@@ -216,7 +216,7 @@ namespace
                 const auto* match = pattern.get(i).get<uint8_t>();
                 const auto manager = PlantFade::Read<uint32_t>(match, 7);
                 const auto viewport = PlantFade::Read<uint32_t>(match, pointerOffset);
-                // gVpMan owns gameViewport at+10 in CE and1070/1080.
+                // gVpMan owns gameViewport at +0x10 on the supported PC layouts.
                 if (manager + 0x10 == viewport)
                     candidates.emplace(manager, viewport);
             }
@@ -230,16 +230,100 @@ namespace
         return true;
     }
 
+    std::array<SafetyHookMid, 3> plantVisibilityHooks;
+
+    bool IsUnlinkedPlant(const SafetyHookContext& regs)
+    {
+        if (regs.edi || !EntityLights::pModelInfos)
+            return false;
+        const auto info = EntityLights::ModelInfo(regs.esi);
+        if (!info)
+            return false;
+
+        // Vegetation from procedural.dat. Other surface objects share the same manager.
+        static constexpr uint32_t hashes[] = {
+            0x02AA451A, // cj_proc_plant_2
+            0x078F4E26, // sm_weed4_
+            0x07ACDE81, // sm_weed2_
+            0x1BFE839C, // sm_weed3_
+            0x22E5469D, // cj_proc_plant_28
+            0x235CEB3A, // sm_bush2
+            0x2AA7F90E, // cj_proc_plant_17
+            0x2D229BA0, // sm_weed6_
+            0x4DF49CBF, // cj_proc_plant_29
+            0x4E611D94, // cj_proc_plant_26
+            0x4F06EBEC, // sm_weed5_
+            0x706B2A4C, // sm_weed1_
+            0x807022C4, // sm_plant3
+            0x85824AC8, // cj_proc_plant_9
+            0x9BD55927, // cj_proc_plant_30
+            0xA45F6D41, // sm_bush1
+            0xAA24140F, // cj_proc_plant_5
+            0xB0D86281, // cj_proc_plant_20
+            0xB82894D3, // sm_bush4
+            0xB86DB09E, // cj_proc_plant_8
+            0xB89794EF, // cj_proc_plant_13
+            0xBDDD3B81, // cj_proc_plant_6
+            0xC6513062, // cj_proc_plant_14
+            0xC6703094, // cj_proc_plant_12
+            0xC99337A8, // sm_bush3
+            0xCD052480, // cj_daisy_1
+            0xCE869DE1, // cj_proc_plant_23
+            0xCF94DEF0, // cj_proc_plant_3
+            0xD61B4FF6, // cj_proc_plant_15
+            0xDC45395E, // cj_proc_plant_24
+            0xDC7BF734, // sm_weed7_
+            0xE1325AD1, // cj_proc_weed
+            0xE13F0244, // cj_proc_plant_4
+            0xED6AFF57, // sm_bush5
+            0xF0EBA19D, // cj_proc_plant_1
+            0xF5848F92, // sm_bush6
+            0xFF6EA29C, // cj_proc_plant_18
+        };
+        return std::binary_search(std::begin(hashes), std::end(hashes), *reinterpret_cast<const uint32_t*>(info + 0x3C));
+    }
+
+    bool InstallPlantVisibility()
+    {
+        auto early = find_pattern("F3 0F 10 15 ? ? ? ? 0F 28 EA 85 FF 75 3F F3 0F 10 44 24 10 0F 2F D8 77 03 0F 28 C3");
+        auto map = find_pattern("F3 0F 10 1D ? ? ? ? F3 0F 10 64 24 1C F3 0F 10 54 24 20 84 C0 75 61 85 FF 74 5D");
+        auto alpha = find_pattern("F3 0F 10 0D ? ? ? ? F3 0F 58 4C 24 1C F3 0F 10 1D ? ? ? ? F3 0F 5C CA F3 0F 5E 4C 24 20");
+        if (early.size() != 1 || map.size() != 1 || alpha.size() != 1 ||
+            *early.get_first<const float*>(4) != detailFade || *map.get_first<const float*>(4) != detailFade ||
+            *alpha.get_first<const float*>(4) != detailFade)
+            return false;
+
+        // CRenderer::ProcessEarlyReject copies the range to XMM5 before testing distance.
+        // Here and in SetupMapEntityVisibility ESI is the entity and EDI its LOD parent.
+        plantVisibilityHooks[0] = safetyhook::create_mid(early.get_first(8), [](SafetyHookContext& regs)
+        {
+            if (IsUnlinkedPlant(regs))
+                regs.xmm2.f32[0] = PlantFade::PlantAlphaRange;
+        });
+        // CRenderer::SetupMapEntityVisibility uses both ranges for rejection, then
+        // reloads the numerator offset and divides by its saved range after pushing EBP.
+        plantVisibilityHooks[1] = safetyhook::create_mid(map.get_first(8), [](SafetyHookContext& regs)
+        {
+            if (IsUnlinkedPlant(regs))
+            {
+                regs.xmm3.f32[0] = PlantFade::PlantAlphaRange;
+                *reinterpret_cast<float*>(regs.esp + 0x1C) = PlantFade::PlantAlphaRange;
+            }
+        });
+        plantVisibilityHooks[2] = safetyhook::create_mid(alpha.get_first(8), [](SafetyHookContext& regs)
+        {
+            if (IsUnlinkedPlant(regs))
+                regs.xmm1.f32[0] = PlantFade::PlantAlphaRange;
+        });
+        return plantVisibilityHooks[0] && plantVisibilityHooks[1] && plantVisibilityHooks[2];
+    }
+
     struct InstallPlantFade
     {
         InstallPlantFade()
         {
             FusionFix::onInitEventAsync() += []
             {
-                CIniReader iniReader("");
-                if (iniReader.ReadInteger("DEBUG", "PlantFade", 0))
-                    diagnostics.open(GetThisModulePath<>() / "GTAIV.PlantFade.log", std::ios::trunc);
-
                 InstallPlantCapacities();
 
                 auto begin = find_pattern(
@@ -251,34 +335,43 @@ namespace
                 auto preUpdate = find_pattern(
                     "56 57 8B F9 6A 00 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? 66 FF 87 6C 0F 00 00",
                     "56 57 8B F1 6A 00 B9 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? 66 83 86 6C 0F 00 00 01");
-                auto detail = hook::pattern("F3 0F 10 44 24 04 F3 0F 11 05 ? ? ? ? B9 ? ? ? ? E9");
-                auto scale = find_pattern(
-                    "F3 0F 11 86 34 09 00 00 F3 0F 59 0D ? ? ? ? F3 0F 11 0D",
-                    "F3 0F 11 8E 34 09 00 00 F3 0F 59 05 ? ? ? ? F3 0F 11 05");
+                // CPlantMgr::ReloadConfig reads the PC Detail fade before deriving its native ranges.
+                auto reloadConfig = find_pattern(
+                    "55 8B EC 83 E4 F0 F3 0F 10 05 ? ? ? ? F3 0F 59 05 ? ? ? ? 83 EC 14 F3 0F 58 05 ? ? ? ? 53 56 8B F1 57 F3 0F 11 46 14",
+                    "55 8B EC 83 E4 F0 F3 0F 10 05 ? ? ? ? F3 0F 59 05 ? ? ? ? F3 0F 58 05 ? ? ? ? 83 EC 14 53 56 8B F1 F3 0F 11 46 14");
+                // CRenderer::ConstructRenderList applies ms_globalLodDistScale to the per-list LOD.
+                auto globalLodDistScale = find_pattern(
+                    "F3 0F 59 05 ? ? ? ? 83 C4 04 F3 0F 11 86 34 09 00 00 F3 0F 59 0D ? ? ? ? F3 0F 11 0D",
+                    "F3 0F 59 0D ? ? ? ? F3 0F 11 8E 34 09 00 00 F3 0F 59 05 ? ? ? ? F3 0F 11 05");
 
-                if (begin.size() != 1 || preUpdate.size() != 1 || composite.size() != 1 || detail.size() != 1 ||
-                    scale.size() != 1 || !ResolveMainViewport())
+                if (begin.size() != 1 || preUpdate.size() != 1 || composite.size() != 1 || reloadConfig.size() != 1 ||
+                    globalLodDistScale.size() != 1 || !ResolveMainViewport())
                 {
                     OutputDebugStringA("FusionFix plant fade: unsupported executable signatures\n");
-                    if (diagnostics) diagnostics << "Signature resolution failed" << std::endl;
                     return;
                 }
                 CViewportManager_ComputeCompositeRenderSettings =
                     reinterpret_cast<decltype(CViewportManager_ComputeCompositeRenderSettings)>(composite.get_first());
-                detailFade = *detail.get_first<float*>(10);
-                rendererScale = *scale.get_first<float*>(12);
+                detailFade = *reloadConfig.get_first<const float*>(10);
+                CRenderer_ms_globalLodDistScale = *globalLodDistScale.get_first<const float*>(4);
                 plantMgrBeginUpdateHook = safetyhook::create_inline(begin.get_first(), BeginUpdateWithPlantPreparation);
                 plantMgrPreUpdateOnceForNewCameraPosInternalHook =
                     safetyhook::create_inline(preUpdate.get_first(), PreUpdateWithPlantPreparation);
-                const bool installed = plantMgrBeginUpdateHook && plantMgrPreUpdateOnceForNewCameraPosInternalHook;
+                const bool installed = plantMgrBeginUpdateHook && plantMgrPreUpdateOnceForNewCameraPosInternalHook && InstallPlantVisibility();
                 if (!installed)
                 {
+                    for (auto& hook : plantVisibilityHooks)
+                        hook.reset();
                     plantMgrBeginUpdateHook.reset();
                     plantMgrPreUpdateOnceForNewCameraPosInternalHook.reset();
                 }
-                if (diagnostics)
-                    diagnostics << (installed ? "Plant range hooks installed" : "Plant range hooks failed") << std::endl;
             };
         }
     } installPlantFade;
+}
+
+export void InstallGrassInstances()
+{
+    if (!GrassInstances::Install())
+        OutputDebugStringA("FusionFix grass instancing unavailable\n");
 }

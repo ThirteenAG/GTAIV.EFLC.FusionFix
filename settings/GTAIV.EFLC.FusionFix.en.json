@@ -335,6 +335,8 @@
   "Tone Mapping": "Tone Mapping",
   "TranspMapMenu": "Transparent Map Menu",
   "Tree Alpha": "Tree Alpha",
+  "Grass Lighting": "Grass Lighting",
+  "MISC.GrassLighting.description": "PC uses original PC normals and vertex colours. PC+ brightens the grass.",
   "TreeFX": "Tree Lighting",
   "Turn Indicators": "Turn Indicators",
   "TURNINDICATORS.LeftIndicatorKey": "Left Indicator Key",

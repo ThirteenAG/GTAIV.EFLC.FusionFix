@@ -31,7 +31,7 @@
     def c0, 0.176470593, -1, -0, 9.99999975e-006
     def c1, -0.5, 0.5, 0, 0
     def c2, 0, 1, 0.25, 0
-    def c3, 12, 9, 0, 0
+    def c3, 2.5, 1.5, 0, 0
     dcl_texcoord v0.xy
     dcl_texcoord1 v1.xyz
     dcl_texcoord3 v2.xyz
