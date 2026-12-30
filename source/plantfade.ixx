@@ -4,7 +4,6 @@ module;
 #include "plantfade.hxx"
 #include <d3d9.h>
 #include <wrl/client.h>
-#include <atomic>
 #include <cmath>
 #include <unordered_map>
 
@@ -31,7 +30,9 @@ namespace
     void** gameViewport = nullptr;
     const float* detailFade = nullptr;
     const float* CRenderer__ms_globalLodDistScale = nullptr;
-    std::atomic<float> visibilityExtension{0.0f};
+    // Plant preparation sets this before BuildRenderLists submits the scan jobs.
+    // FinishBuildRenderList waits for them before the next update.
+    float visibilityExtension = 0.0f;
     SafetyHookInline plantMgrBeginUpdateHook;
     SafetyHookInline plantMgrPreUpdateOnceForNewCameraPosInternalHook;
 
@@ -190,11 +191,11 @@ namespace
         const auto ranges = PlantFade::CalculateRanges(*detailFade, multiplier.value_or(0.0f));
         if (!ranges)
         {
-            visibilityExtension.store(0.0f, std::memory_order_relaxed);
+            visibilityExtension = 0.0f;
             return;
         }
         PlantFade::ApplyRanges(manager, *ranges);
-        visibilityExtension.store(ranges->visibilityExtension, std::memory_order_relaxed);
+        visibilityExtension = ranges->visibilityExtension;
     }
 
     bool __fastcall BeginUpdateWithPlantPreparation(void* manager, void*, const void* cameraPosition)
@@ -310,7 +311,7 @@ namespace
         {
             if (IsUnlinkedPlant(regs))
             {
-                regs.xmm3.f32[0] += visibilityExtension.load(std::memory_order_relaxed);
+                regs.xmm3.f32[0] += visibilityExtension;
                 (Legacy ? regs.xmm0 : regs.xmm2).f32[0] = PlantFade::PlantAlphaRange;
             }
         });
@@ -328,7 +329,7 @@ namespace
         {
             // Shift only the numerator. The saved range still divides by 50.
             if (IsUnlinkedPlant(regs))
-                (Legacy ? regs.xmm0 : regs.xmm1).f32[0] = PlantFade::PlantAlphaRange + visibilityExtension.load(std::memory_order_relaxed);
+                (Legacy ? regs.xmm0 : regs.xmm1).f32[0] = PlantFade::PlantAlphaRange + visibilityExtension;
         });
         return plantVisibilityHooks[0] && plantVisibilityHooks[1] && plantVisibilityHooks[2];
     }
