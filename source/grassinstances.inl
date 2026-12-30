@@ -586,7 +586,7 @@ namespace GrassInstances
 
         // Submit releases all section references before the next window.
         bool cached = !cacheDisabled && i < sectionCount && device == d && part.drawIndex == drawIndex;
-        if ((!cached || (audit && !windowReuse)) && !Compatible(d))
+        if ((!early || !cached || (audit && !windowReuse)) && !Compatible(d))
         {
             if (cached)
                 cacheDisabled = true;
@@ -714,7 +714,7 @@ namespace GrassInstances
             instance.activeCommand = pending[i].command;
             instance.source = nullptr;
             instance.fade = pending[i].fade;
-            preparing = collecting ? &instance : nullptr;
+            preparing = collecting && globalScalars ? &instance : nullptr;
             ExecuteNative(pending[i].command, nullptr);
             preparing = nullptr;
         }
@@ -1075,7 +1075,49 @@ namespace GrassInstances
         globalScalars2 = second;
     }
 
-    bool Install()
+    bool HookListAndState(void* exit, uint8_t* begin, uint8_t* end)
+    {
+        listExit = safetyhook::create_mid(exit, [](SafetyHookContext&)
+        {
+            if (GetCurrentThreadId() == renderThread && !grass)
+                Drain();
+        });
+        if (!listExit)
+            return false;
+        injector::MakeJMP(begin, BeginState, true);
+        injector::MakeNOP(begin + 5, 1, true);
+        injector::MakeJMP(end, EndState, true);
+        injector::MakeNOP(end + 5, 1, true);
+        return true;
+    }
+
+    bool InstallLegacy()
+    {
+        // Legacy executes each CDrawEntityDC normally. Collect the actual shader
+        // constants and validate every draw at grcDevice::DrawIndexedPrimitive.
+        auto loop = hook::pattern("89 4F 18 83 05 ? ? ? ? 01 8B 16 8B 42 04 8B CE FF D0");
+        auto exit = hook::pattern("B9 ? ? ? ? E8 ? ? ? ? 8B 57 10 80 7C 17 08 00 5F 5E 0F 94 C0 5B C2 0C 00");
+        auto entity = hook::pattern("55 8B EC 83 E4 F0 83 EC 54 53 56 8B F1 0F B7 46 30 8B 04 85 ? ? ? ? 85 C0 57 0F 84 90 01 00 00 8B 48 08 85 C9 74 08 8B 99 B4 00 00 00");
+        auto indexed = hook::pattern("50 0F B7 46 04 6A 00 50 8B 04 AD ? ? ? ? 6A 00 6A 00 50 51 8B 8A 48 01 00 00 FF D1 80 3D");
+        auto state = hook::pattern("8B 08 89 44 24 04 8B 91 F0 00 00 00 FF E2");
+        if (loop.size() != 1 || exit.size() != 1 || entity.size() != 1 || indexed.size() != 1 || state.size() != 1 ||
+            loop.get_first<uint8_t>(32) != exit.get_first<uint8_t>())
+            return false;
+        auto begin = state.get_first<uint8_t>(6);
+        auto end = begin + 0x20;
+        if (memcmp(end, "\x8B\x81\xF4\x00\x00\x00\xFF\xE0", 8) || !HookListAndState(exit.get_first(), begin, end))
+            return false;
+        executeEntity = reinterpret_cast<Execute>(entity.get_first());
+        // mov ecx, esi. Leave DrawListEnd's branch immediately after the call intact.
+        injector::WriteMemory<uint16_t>(loop.get_first(10), 0xCE8B, true);
+        injector::MakeNOP(loop.get_first(12), 7, true);
+        injector::MakeCALL(loop.get_first(12), Dispatch, true);
+        injector::MakeNOP(indexed.get_first(21), 8, true);
+        injector::MakeCALL(indexed.get_first(21), Draw, true);
+        return true;
+    }
+
+    bool InstallCE()
     {
         auto loop = hook::pattern("C1 E8 0E 25 FF 07 00 00 C1 E0 04 01 46 18 FF 05 ? ? ? ? 8B 07 FF 50 04");
         auto exit = hook::pattern("B9 ? ? ? ? E8 ? ? ? ? 8B 46 10 5F 80 7C 06 08 00 5E 0F 94 C0 5B C2 0C 00");
@@ -1140,17 +1182,8 @@ namespace GrassInstances
         FindShaderInputs(uintptr_t(entity.get_first()));
         if (!globalScalars || !globalScalars2 || !alphaMultiplier || !grmGeometryQB__Draw)
             return false;
-        listExit = safetyhook::create_mid(exit.get_first(), [](SafetyHookContext&)
-        {
-            if (GetCurrentThreadId() == renderThread && !grass)
-                Drain();
-        });
-        if (!listExit)
+        if (!HookListAndState(exit.get_first(), begin, end))
             return false;
-        injector::MakeJMP(begin, BeginState, true);
-        injector::MakeNOP(begin + 5, 1, true);
-        injector::MakeJMP(end, EndState, true);
-        injector::MakeNOP(end + 5, 1, true);
         injector::MakeCALL(upload.get_first(11), UploadWorld, true);
         injector::MakeJMP(upload.get_first(16), upload.get_first(36), true);
         injector::MakeCALL(single.get_first(10), SetGrassWorld, true);
@@ -1162,6 +1195,13 @@ namespace GrassInstances
         injector::MakeNOP(indexed.get_first(15), 6, true);
         injector::MakeCALL(indexed.get_first(15), Draw, true);
 
+        return true;
+    }
+
+    bool Install()
+    {
+        if (!InstallCE() && !InstallLegacy())
+            return false;
         FusionFix::onEndScene() += []
         {
             renderThread = GetCurrentThreadId();

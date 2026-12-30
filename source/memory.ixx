@@ -700,6 +700,9 @@ namespace GrassLighting
         const Section* section;
         std::vector<std::array<uint8_t, 15>> original;
 
+        // 1.0.7.0 and 1.1.2.0 can discard the system copy after the initial lock.
+        std::vector<uint8_t> retained;
+
         void Apply(int mode) const
         {
             for (size_t i = 0; i < original.size(); ++i)
@@ -742,20 +745,25 @@ namespace GrassLighting
         // Slot 8 checks the upload flag in slot 9 and clears it with slot 10.
         constexpr uint8_t setter[] = { 0x0F, 0xB6, 0x44, 0x24, 0x04, 0xC1, 0xE0, 0x08, 0x33, 0x41, 0x28,
             0x25, 0x00, 0x01, 0x00, 0x00, 0x31, 0x41, 0x28, 0xC2, 0x04, 0x00 };
-        if (memcmp(vtable[10], setter, sizeof(setter)))
+        constexpr uint8_t legacySetter[] = { 0x33, 0xC0, 0x8A, 0x64, 0x24, 0x04, 0x33, 0x41, 0x28,
+            0x25, 0x00, 0x01, 0x00, 0x00, 0x31, 0x41, 0x28, 0xC2, 0x04, 0x00 };
+        if (memcmp(vtable[10], setter, sizeof(setter)) && memcmp(vtable[10], legacySetter, sizeof(legacySetter)))
             return;
 
-        // CE slot 10 marks the D3D9 buffer for upload (flag 0x100).
+        // Slot 10 marks the D3D9 buffer for upload (flag 0x100).
         SetUploadPending = reinterpret_cast<decltype(SetUploadPending)>(vtable[10]);
     }
 
-    // Called under EarlyUploads::ListLock, after the resource constructor keeps the vertices.
-    void Track(uintptr_t buffer)
+    // Called under EarlyUploads::ListLock, while the resource constructor still owns the vertices.
+    void Track(uintptr_t buffer, bool immediate = false)
     {
-        if (!SetUploadPending || *reinterpret_cast<uint8_t*>(buffer + 7) || *reinterpret_cast<uint32_t*>(buffer + 0xC) != 36)
+        if ((!immediate && !SetUploadPending) || *reinterpret_cast<uint8_t*>(buffer + 7) || *reinterpret_cast<uint32_t*>(buffer + 0xC) != 36)
             return;
         auto count = *reinterpret_cast<uint16_t*>(buffer + 4);
-        auto vertices = *reinterpret_cast<uint8_t**>(buffer + 0x20);
+        auto vertices = *reinterpret_cast<uint8_t**>(buffer + (immediate ? 0x18 : 0x20));
+        auto locked = immediate ? *reinterpret_cast<uint8_t**>(buffer + 8) : nullptr;
+        if (immediate && (!locked || !*reinterpret_cast<uint8_t*>(buffer + 6)))
+            return;
         auto first = std::find_if(std::begin(sections), std::end(sections), [count](const Section& s) { return s.count == count; });
         if (!vertices || first == std::end(sections))
             return;
@@ -768,13 +776,22 @@ namespace GrassLighting
             if (first->count != count || first->hash != hash)
                 continue;
             auto& entry = buffers[buffer];
+            if (immediate)
+            {
+                entry.retained.assign(vertices, vertices + count * 36u);
+                vertices = entry.retained.data();
+            }
             entry.vertices = vertices;
             entry.section = first;
             entry.original.resize(count);
             for (size_t i = 0; i < count; ++i)
                 memcpy(entry.original[i].data(), vertices + i * 36 + 12, 15);
             if (mode == 1)
+            {
                 entry.Apply(mode);
+                if (immediate)
+                    memcpy(locked, vertices, entry.retained.size());
+            }
             return;
         }
     }
@@ -782,14 +799,35 @@ namespace GrassLighting
     void EndFrame(SRWLOCK& lock)
     {
         static auto setting = FusionFixSettings.GetRef("PREF_GRASS_LIGHTING");
-        if (!SetUploadPending || !setting || mode == setting->get())
+        static bool retry = false;
+        if (!setting || (!retry && mode == setting->get()))
             return;
 
         AcquireSRWLockExclusive(&lock);
         mode = setting->get();
+        retry = false;
         for (auto& [buffer, entry] : buffers)
         {
-            if (*reinterpret_cast<uint8_t**>(buffer + 0x20) != entry.vertices)
+            auto mirror = *reinterpret_cast<uint8_t**>(buffer + 0x20);
+            if (!entry.retained.empty())
+            {
+                auto vb = *reinterpret_cast<IDirect3DVertexBuffer9**>(buffer + 0x1C);
+                void* dst = nullptr;
+                if (!vb || *reinterpret_cast<uint8_t*>(buffer + 6) ||
+                    FAILED(vb->Lock(0, entry.retained.size(), &dst, 0)))
+                {
+                    retry = true;
+                    continue;
+                }
+                entry.Apply(mode);
+                memcpy(dst, entry.vertices, entry.retained.size());
+                if (mirror)
+                    memcpy(mirror, entry.vertices, entry.retained.size());
+                if (FAILED(vb->Unlock()))
+                    retry = true;
+                continue;
+            }
+            if (mirror != entry.vertices)
                 continue;
             entry.Apply(mode);
             SetUploadPending(buffer, true);
@@ -1107,6 +1145,61 @@ namespace EarlyUploads
         AcquireSRWLockShared(&ListLock);
         nReady = Queue.size();
         ReleaseSRWLockShared(&ListLock);
+    }
+}
+
+namespace GrassLighting
+{
+    void Forget(uintptr_t buffer)
+    {
+        AcquireSRWLockExclusive(&EarlyUploads::ListLock);
+        buffers.erase(buffer);
+        ReleaseSRWLockExclusive(&EarlyUploads::ListLock);
+    }
+
+    void InstallLegacy()
+    {
+        // grcVertexBufferD3D resource constructor, just before clearing the source pointer.
+        auto copy = hook::pattern("51 50 8D 44 24 10 E8 ? ? ? ? 89 5F 18 38 5F 06 74 0F 38 5C 24");
+        const bool immediate = !copy.empty();
+        if (!immediate)
+            copy = hook::pattern("39 5E 18 74 0B 88 5E 07 E8 ? ? ? ? 89 5E 18 5F 8B C6 5E 5B C3");
+        hook::pattern destroy(immediate ? "56 8B F0 80 7E 06 00 C7 06 ? ? ? ? 74 07 8B CE E8" :
+            "80 7F 06 00 C7 07 ? ? ? ? 74 07 8B CF E8");
+        if (copy.size() != 1 || destroy.size() != 1 ||
+            copy.get_first<uint8_t>(immediate ? 0x39 : 0x21) != destroy.get_first<uint8_t>())
+            return;
+        auto table = *destroy.get_first<void**>(immediate ? 9 : 6);
+        if (table != *copy.get_first<void**>(immediate ? -106 : -44))
+            return;
+        if (!immediate)
+        {
+            Init(table);
+            if (!SetUploadPending)
+                return;
+        }
+
+        static SafetyHookMid release = safetyhook::create_mid(destroy.get_first(), [](SafetyHookContext& regs)
+        {
+            Forget(SetUploadPending ? regs.edi : regs.eax);
+        });
+        if (!release)
+            return;
+        static std::array<SafetyHookMid, 3> locks;
+        for (size_t i = 0; i < locks.size(); ++i)
+        {
+            locks[i] = safetyhook::create_mid(table[i + 1], [](SafetyHookContext& regs) { Forget(regs.ecx); });
+            if (!locks[i])
+                return;
+        }
+        static SafetyHookMid loaded = safetyhook::create_mid(copy.get_first(immediate ? 11 : 13), [](SafetyHookContext& regs)
+        {
+            AcquireSRWLockExclusive(&EarlyUploads::ListLock);
+            Track(SetUploadPending ? regs.esi : regs.edi, !SetUploadPending);
+            ReleaseSRWLockExclusive(&EarlyUploads::ListLock);
+        });
+        if (loaded)
+            FusionFix::onEndScene() += [] { EndFrame(EarlyUploads::ListLock); };
     }
 }
 
@@ -1844,6 +1937,8 @@ public:
                         EarlyUploads::nUnlimitedFrames = 30;
                     };
                 }
+                else
+                    GrassLighting::InstallLegacy();
 
                 if (destroy)
                 {

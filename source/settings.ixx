@@ -2608,7 +2608,7 @@ public:
             for (auto id : { "MAIN.CameraShake", "MISC.CenteredVehCam", "MISC.CenteredFootCam", "MISC.StuntJumpCamera", "MISC.ActionCamera", "MISC.FallingCamera", "MISC.LookBehindCameraTilt", "MISC.LadderCameraTilt", "MISC.GuidedLadderCamera" }) AddSetting(camera, id);
             auto advanced = AddPage(screen, "@ff.page.advanced", "MO_DEF", true);
             for (auto id : { "MISC.ConsoleGamma", "MISC.ToneMapping", "MISC.ScreenFilter", "MISC.ConsoleAutoExposure", "MISC.TreeLighting", "MISC.TreeAlpha" }) AddSetting(advanced, id);
-            if (!legacyExecutable) AddSetting(advanced, "MISC.GrassLighting");
+            AddSetting(advanced, "MISC.GrassLighting");
             AddEmptyLine(advanced);
             AddSetting(advanced, "MISC.CutsceneBorders");
             AddSetting(advanced, "MAIN.HudAspectRatioConstraint");
