@@ -13,6 +13,8 @@ import common;
 import comvars;
 import settings;
 import temporal;
+import cutscenecam;
+import nightshadows;
 
 namespace
 {
@@ -83,8 +85,121 @@ namespace
     // freeing its nodes. These records must survive session and camera resets.
     std::array<CEntityItem, ProcObjectCapacity - NativeProcObjectCapacity> extraProcObjects{};
 
+    bool IsSurfacePlant(uint32_t hash)
+    {
+        switch (hash)
+        {
+            case 0xCD052480: // cj_daisy_1
+            case 0xF0EBA19D: // cj_proc_plant_1
+            case 0xC6703094: // cj_proc_plant_12
+            case 0xC6513062: // cj_proc_plant_14
+            case 0xCE869DE1: // cj_proc_plant_23
+            case 0xDC45395E: // cj_proc_plant_24
+            case 0x4E611D94: // cj_proc_plant_26
+            case 0x22E5469D: // cj_proc_plant_28
+            case 0x4DF49CBF: // cj_proc_plant_29
+            case 0x9BD55927: // cj_proc_plant_30
+            case 0xAA24140F: // cj_proc_plant_5
+            case 0xBDDD3B81: // cj_proc_plant_6
+            case 0x85824AC8: // cj_proc_plant_9
+            case 0xB89794EF: // cj_proc_plant_13
+            case 0xD61B4FF6: // cj_proc_plant_15
+            case 0x2AA7F90E: // cj_proc_plant_17
+            case 0xFF6EA29C: // cj_proc_plant_18
+            case 0x02AA451A: // cj_proc_plant_2
+            case 0xB0D86281: // cj_proc_plant_20
+            case 0xCF94DEF0: // cj_proc_plant_3
+            case 0xE13F0244: // cj_proc_plant_4
+            case 0xB86DB09E: // cj_proc_plant_8
+            case 0xE1325AD1: // cj_proc_weed
+            case 0xA45F6D41: // sm_bush1
+            case 0x235CEB3A: // sm_bush2
+            case 0xC99337A8: // sm_bush3
+            case 0xB82894D3: // sm_bush4
+            case 0xED6AFF57: // sm_bush5
+            case 0xF5848F92: // sm_bush6
+            case 0x807022C4: // sm_plant3
+            case 0x706B2A4C: // sm_weed1_
+            case 0x07ACDE81: // sm_weed2_
+            case 0x1BFE839C: // sm_weed3_
+            case 0x078F4E26: // sm_weed4_
+            case 0x4F06EBEC: // sm_weed5_
+            case 0x2D229BA0: // sm_weed6_
+            case 0xDC7BF734: // sm_weed7_
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    struct ProcObjectEntry
+    {
+        uintptr_t entity;
+        bool extendRange;
+    };
+
+    // ProcessAddAndRemoveLists updates this before the parallel sector scans.
+    // No deletions between rebuilds, and at most one entry per live record.
+    constexpr unsigned ProcObjectSlotBits = 13;
+    constexpr size_t ProcObjectSlots = 1u << ProcObjectSlotBits;
+    static_assert(ProcObjectCapacity < ProcObjectSlots);
+    std::array<ProcObjectEntry, ProcObjectSlots> procObjects{};
+    SafetyHookMid procObjectListsHook;
+    bool hadEffectObjects = false;
+
+    ProcObjectEntry& ProcObjectSlot(uintptr_t entity)
+    {
+        size_t i = (static_cast<uint32_t>(entity) * 2654435761u) >> (32 - ProcObjectSlotBits);
+        while (procObjects[i].entity && procObjects[i].entity != entity)
+            i = (i + 1) % ProcObjectSlots;
+        return procObjects[i];
+    }
+
+    void IndexProcObjects(const CEntityItem* items, size_t count)
+    {
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto& item = items[i];
+            // Exactly one owner: a surface triangle or a type-12 effect's source entity.
+            if (!item.entity || (item.triangle != nullptr) == (item.sourceEntity != nullptr))
+                continue;
+
+            const auto entity = reinterpret_cast<uintptr_t>(item.entity);
+            const auto info = EntityLights::ModelInfo(entity);
+            if (info)
+                ProcObjectSlot(entity) = {entity, item.triangle && IsSurfacePlant(*reinterpret_cast<const uint32_t*>(info + 0x3C))};
+        }
+    }
+
+    float effectMultiplier = 0.0f;
+    #include "plantqueue.inl"
+
+    void RefreshProcObjects(SafetyHookContext& regs)
+    {
+        // ESI is CProcObjectMan immediately before the two queue counts are cleared.
+        const auto* manager = reinterpret_cast<const uint8_t*>(regs.esi);
+        // Update adds and removes 2D effects directly before draining the triangle
+        // queues. Refresh while the effect list is populated and once when it empties.
+        constexpr size_t effectListOffset = ProcObjectFreeListOffset + sizeof(CList);
+        const bool hasEffects = PlantFade::Read<uint32_t>(manager, effectListOffset) != 0;
+        if (!PlantQueue::reclaimed && !hasEffects && !hadEffectObjects && !PlantFade::Read<uint16_t>(manager, 0x5228) &&
+            !PlantFade::Read<uint16_t>(manager, 0x5230))
+            return;
+        PlantQueue::reclaimed = false;
+        hadEffectObjects = hasEffects;
+
+        procObjects.fill({});
+        if (!EntityLights::pModelInfos)
+            return;
+        IndexProcObjects(reinterpret_cast<const CEntityItem*>(manager + 8), NativeProcObjectCapacity);
+        IndexProcObjects(extraProcObjects.data(), extraProcObjects.size());
+    }
+
     bool __fastcall InitProcObjectSession(void* manager, void*)
     {
+        PlantQueue::Reset();
+        hadEffectObjects = false;
+        procObjects.fill({});
         const bool result = procObjectManInitSessionHook.unsafe_thiscall<bool>(manager);
         if (!result)
             return result;
@@ -185,10 +300,117 @@ namespace
         return multiplier;
     }
 
+    // CProcObjectMan::Update scans sources once, then retires children whose source
+    // was not marked in that scan. Both hooks run inside the same update.
+    SafetyHookMid effectQueryHook, effectSourceHook;
+    uintptr_t (__thiscall* CBaseModelInfo__Get2dEffect)(uintptr_t, int) = nullptr;
+    uintptr_t (__cdecl* CModelInfo__GetModelInfoFromHashKey)(uint32_t, int*) = nullptr;
+    uintptr_t nextEffectSource = 0;
+
+    float EffectRange(float distance)
+    {
+        return std::max(30.0f, distance * effectMultiplier + PlantFade::FixedFadeWidth + PlantFade::MinimumMargin);
+    }
+
+    void ExpandEffectQuery(SafetyHookContext& regs)
+    {
+        effectMultiplier = EntityLights::pModelInfos ? std::min(MainCameraMultiplier().value_or(0.0f), 2.0f) : 0.0f;
+        // The phIterator argument is already pushed. Vanilla type-12 children
+        // have at most 20 units of authored reach, including construction debris.
+        auto* query = *reinterpret_cast<float**>(regs.esp);
+        std::copy_n(query, 3, PlantQueue::eye);
+        if (!effectMultiplier)
+            return;
+        query[4] = query[5] = query[6] = EffectRange(20.0f);
+    }
+
+    template<bool Legacy> void FilterEffectSource(SafetyHookContext& regs)
+    {
+        if (!effectMultiplier)
+            return;
+
+        // EDI is the source. ESI is the first type-12 effect found by Update.
+        const auto model = EntityLights::ModelInfo(regs.edi);
+        if (!model)
+            return;
+        const auto matrix = *reinterpret_cast<const uintptr_t*>(regs.edi + 0x20);
+        const auto* position = reinterpret_cast<const float*>(matrix ? matrix + 0x30 : regs.edi + 0x10);
+        const auto* center = reinterpret_cast<const float*>(regs.esp + (Legacy ? 0x218 : 0x21C));
+        const float distance = std::max({std::abs(position[0] - center[0]), std::abs(position[1] - center[1]),
+            std::abs(position[2] - center[2])});
+        if (distance <= 30.0f)
+            return;
+
+        // Include the source bounds even when its pivot is outside the search box.
+        const auto* bounds = reinterpret_cast<const float*>(model + 0x10);
+        const float radius = bounds[3] + std::sqrt(bounds[0] * bounds[0] + bounds[1] * bounds[1] + bounds[2] * bounds[2]);
+        if (distance <= radius + 30.0f)
+            return;
+
+        // A single source can generate several models. Retain it if any child is in range.
+        const auto count = Legacy ? regs.ebx : regs.ebp;
+        for (auto i = regs.esi; i < count; ++i)
+        {
+            const auto effect = CBaseModelInfo__Get2dEffect(model, i);
+            if (!effect)
+                continue;
+            const auto vtable = *reinterpret_cast<const uintptr_t* const*>(effect);
+            if (i != regs.esi && reinterpret_cast<uint8_t(__thiscall*)(uintptr_t)>(vtable[1])(effect) != 12)
+                continue;
+            const auto data = reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t)>(vtable[13])(effect);
+            if (!data)
+                continue;
+            const auto child = CModelInfo__GetModelInfoFromHashKey(*reinterpret_cast<const uint32_t*>(data + 0x18), nullptr);
+            if (child && distance <= radius + EffectRange(*reinterpret_cast<const float*>(child + 0x2C)))
+                return;
+        }
+        regs.eip = nextEffectSource;
+    }
+
+    template<bool Legacy> bool InstallEffectSearch()
+    {
+        hook::pattern query(Legacy ?
+            "F3 0F 11 84 24 28 02 00 00 89 BC 24 68 02 00 00 89 B4 24 78 02 00 00 E8" :
+            "C7 84 24 30 02 00 00 00 00 F0 41 89 AC 24 70 02 00 00 C7 84 24 80 02 00 00 07 00 00 00 E8");
+        hook::pattern effects(Legacy ?
+            "56 8B CD E8 ? ? ? ? 8B 10 8B C8 8B 42 04 FF D0 3C 0C 74 09 83 C6 01 3B F3 7C E4 EB 4E 8B 57 28 0F B7 0D" :
+            "8B 4C 24 14 56 E8 ? ? ? ? 8B 10 8B C8 8B 42 04 FF D0 3C 0C 0F 84 B9 00 00 00 46 3B F5 7C E0 8B 6C 24 10");
+        // Resolve the same child lookup used by the 2D-effect overload of AddObjects.
+        hook::pattern lookup(Legacy ?
+            "8B 50 34 56 FF D2 8B F0 8B 4E 18 8D 44 24 08 50 51 E8 ? ? ? ? 83 C4 08 85 C0" :
+            "FF 50 34 8B F0 8D 44 24 10 50 FF 76 18 E8 ? ? ? ? 83 C4 08 85 C0");
+        if (query.size() != 1 || effects.size() != 1 || lookup.size() != 1)
+            return false;
+
+        auto* scan = effects.get_first<uint8_t>();
+        auto* mark = scan + (Legacy ? 0x1E : 0xD4);
+        auto* resume = scan + (Legacy ? 0x6C : 0x20);
+        if (scan != query.get_first<uint8_t>(Legacy ? 0x91 : 0x8E) ||
+            std::memcmp(mark, Legacy ? "\x8B\x57\x28\x0F\xB7\x0D" : "\x0F\xB7\x05", Legacy ? 6 : 3) ||
+            std::memcmp(resume, Legacy ? "\x8B\x5C\x24\x14" : "\x8B\x6C\x24\x10", 4))
+            return false;
+
+        CBaseModelInfo__Get2dEffect = reinterpret_cast<decltype(CBaseModelInfo__Get2dEffect)>(
+            injector::GetBranchDestination(scan + (Legacy ? 3 : 5)).as_int());
+        CModelInfo__GetModelInfoFromHashKey = reinterpret_cast<decltype(CModelInfo__GetModelInfoFromHashKey)>(
+            injector::GetBranchDestination(lookup.get_first(Legacy ? 17 : 13)).as_int());
+        nextEffectSource = reinterpret_cast<uintptr_t>(resume);
+        effectSourceHook = safetyhook::create_mid(mark, FilterEffectSource<Legacy>);
+        if (!effectSourceHook)
+            return false;
+        effectQueryHook = safetyhook::create_mid(query.get_first(Legacy ? 9 : 11), ExpandEffectQuery);
+        if (!effectQueryHook)
+        {
+            effectSourceHook.reset();
+            return false;
+        }
+        return true;
+    }
+
     void UpdateRanges(void* manager)
     {
         const auto multiplier = MainCameraMultiplier();
-        const auto ranges = PlantFade::CalculateRanges(*detailFade, multiplier.value_or(0.0f));
+        const auto ranges = PlantFade::CalculateRanges(multiplier.value_or(0.0f));
         if (!ranges)
         {
             visibilityExtension = 0.0f;
@@ -237,59 +459,85 @@ namespace
 
     std::array<SafetyHookMid, 3> plantVisibilityHooks;
 
-    bool IsUnlinkedPlant(const SafetyHookContext& regs)
-    {
-        if (regs.edi || !EntityLights::pModelInfos)
-            return false;
-        const auto info = EntityLights::ModelInfo(regs.esi);
-        if (!info)
-            return false;
+    SafetyHookInline loadObjectTypesHook;
+    const uint32_t* modelCount = nullptr;
+    uint32_t firstProcModel = 0;
+    uint32_t endProcModel = 0;
 
-        // Vegetation from procedural.dat. Other surface objects share the same manager.
-        static constexpr uint32_t hashes[] = {
-            0x02AA451A, // cj_proc_plant_2
-            0x078F4E26, // sm_weed4_
-            0x07ACDE81, // sm_weed2_
-            0x1BFE839C, // sm_weed3_
-            0x22E5469D, // cj_proc_plant_28
-            0x235CEB3A, // sm_bush2
-            0x2AA7F90E, // cj_proc_plant_17
-            0x2D229BA0, // sm_weed6_
-            0x4DF49CBF, // cj_proc_plant_29
-            0x4E611D94, // cj_proc_plant_26
-            0x4F06EBEC, // sm_weed5_
-            0x706B2A4C, // sm_weed1_
-            0x807022C4, // sm_plant3
-            0x85824AC8, // cj_proc_plant_9
-            0x9BD55927, // cj_proc_plant_30
-            0xA45F6D41, // sm_bush1
-            0xAA24140F, // cj_proc_plant_5
-            0xB0D86281, // cj_proc_plant_20
-            0xB82894D3, // sm_bush4
-            0xB86DB09E, // cj_proc_plant_8
-            0xB89794EF, // cj_proc_plant_13
-            0xBDDD3B81, // cj_proc_plant_6
-            0xC6513062, // cj_proc_plant_14
-            0xC6703094, // cj_proc_plant_12
-            0xC99337A8, // sm_bush3
-            0xCD052480, // cj_daisy_1
-            0xCE869DE1, // cj_proc_plant_23
-            0xCF94DEF0, // cj_proc_plant_3
-            0xD61B4FF6, // cj_proc_plant_15
-            0xDC45395E, // cj_proc_plant_24
-            0xDC7BF734, // sm_weed7_
-            0xE1325AD1, // cj_proc_weed
-            0xE13F0244, // cj_proc_plant_4
-            0xED6AFF57, // sm_bush5
-            0xF0EBA19D, // cj_proc_plant_1
-            0xF5848F92, // sm_bush6
-            0xFF6EA29C, // cj_proc_plant_18
-        };
-        return std::binary_search(std::begin(hashes), std::end(hashes), *reinterpret_cast<const uint32_t*>(info + 0x3C));
+    // CFileLoader::LoadObjectTypes appends an IDE's models consecutively to
+    // ms_modelInfoPtrs before the IPLs load. Capture that interval once per load.
+    void __cdecl LoadObjectTypesWithProcRange(const char* filename)
+    {
+        std::string path(filename);
+        std::replace(path.begin(), path.end(), '\\', '/');
+        const bool proc = _stricmp(path.c_str(), "platform:/data/maps/generic/procobj.ide") == 0;
+        const auto first = *modelCount;
+        loadObjectTypesHook.unsafe_call<void>(filename);
+        const auto end = *modelCount;
+        if (first < endProcModel || proc)
+        {
+            firstProcModel = 0;
+            endProcModel = 0;
+        }
+        if (proc && first < end && end <= 0x8000)
+        {
+            firstProcModel = first;
+            endProcModel = end;
+        }
+    }
+
+    void InstallProcModelRange()
+    {
+        hook::pattern loader("81 EC ? 01 00 00 A1 ? ? ? ? 33 C4 89 84 24 ? 01 00 00 53 55 56 8B B4 24 ? 01 00 00 57 68 ? ? ? ? 56 89 74 24 ? 33 FF 33 ED C7 44 24 18 FF FF FF FF E8");
+        if (loader.size() != 1)
+            return;
+
+        // CModelInfo::AddBaseModel inlines SetModelInfo on PC. Read the
+        // shared model index, not the base model store's allocation count.
+        const bool legacy = *loader.get_first<uint8_t>(2) == 0x10;
+        hook::pattern addBaseModel(legacy ?
+            "8D 34 40 C1 E6 05 03 35 ? ? ? ? 83 C0 01 A3 ? ? ? ? 8B 06 8B 50 04 57 8B CE FF D2 8B 44 24 0C 50 E8 ? ? ? ? 89 46 3C 8B 0D ? ? ? ? 83 C4 04 89 34 8D" :
+            "8D 3C 40 C1 E7 05 03 3D ? ? ? ? 40 A3 ? ? ? ? 8B 07 8B CF FF 50 04 FF 74 24 0C E8 ? ? ? ? 89 47 3C A1 ? ? ? ? 83 C4 04 89 3C 85");
+        if (addBaseModel.size() != 1)
+            return;
+
+        modelCount = *addBaseModel.get_first<const uint32_t*>(legacy ? 45 : 38);
+        loadObjectTypesHook = safetyhook::create_inline(loader.get_first(), LoadObjectTypesWithProcRange);
+    }
+
+    std::optional<float> ProcFadeExtension(const SafetyHookContext& regs)
+    {
+        const auto entity = regs.esi;
+        if (regs.edi)
+            return {};
+
+        // Both sources use the fixed fade. Only surface plants gain extra reach.
+        if (*reinterpret_cast<const uint32_t*>(entity + 0x24) & 0x200000)
+        {
+            const auto& entry = ProcObjectSlot(entity);
+            if (!entry.entity)
+                return {};
+            return entry.extendRange ? visibilityExtension : 0.0f;
+        }
+
+        const auto model = *reinterpret_cast<const uint16_t*>(entity + 0x2E);
+        if (model < firstProcModel || model >= endProcModel)
+            return {};
+
+        // CIplStore::LoadBinary assigns the IPL index to map buildings and
+        // dummies. Exclude CObjects (including scripts) and LOD parents.
+        const auto type = (*reinterpret_cast<const uint32_t*>(entity + 0x28) >> 6) & 0xF;
+        if ((type != 1 && type != 5) || !(*reinterpret_cast<const uint16_t*>(entity + 0x5C) & 0x1FFF) ||
+            *reinterpret_cast<const uint8_t*>(entity + 0x61))
+            return {};
+        return 0.0f;
     }
 
     template<bool Legacy> bool InstallPlantVisibility()
     {
+        hook::pattern lists(Legacy ?
+            "66 89 AE 28 52 00 00 66 89 AE 30 52 00 00 8B CE 5E 5D 83 C4 04 E9" :
+            "66 89 86 28 52 00 00 66 89 86 30 52 00 00 8B CE 5E E9");
         hook::pattern early(Legacy ?
             "F3 0F 10 05 ? ? ? ? 0F 28 D0 75 3F F3 0F 10 4C 24 28 0F 2F D9 77 03 0F 28 CB" :
             "F3 0F 10 15 ? ? ? ? 0F 28 EA 85 FF 75 3F F3 0F 10 44 24 10 0F 2F D8 77 03 0F 28 C3");
@@ -299,37 +547,49 @@ namespace
         hook::pattern alpha(Legacy ?
             "F3 0F 10 05 ? ? ? ? F3 0F 58 44 24 18 F3 0F 5C 44 24 20 F3 0F 5E 44 24 1C" :
             "F3 0F 10 0D ? ? ? ? F3 0F 58 4C 24 1C F3 0F 10 1D ? ? ? ? F3 0F 5C CA F3 0F 5E 4C 24 20");
-        if (early.size() != 1 || map.size() != 1 || alpha.size() != 1 ||
+        if (lists.size() != 1 || early.size() != 1 || map.size() != 1 || alpha.size() != 1 ||
             *early.get_first<const float*>(4) != detailFade || *map.get_first<const float*>(4) != detailFade ||
             *alpha.get_first<const float*>(4) != detailFade)
             return false;
 
-        // CRenderer::ProcessEarlyReject holds the effective model distance in XMM3.
-        // The next instruction copies the range to XMM2 on legacy and XMM5 on CE.
-        // Here and in SetupMapEntityVisibility ESI is the entity and EDI its LOD parent.
+        // The loaded-model comparison must still consume XMM4 on legacy or XMM1 on CE.
+        const auto* gate = early.get_first<const uint8_t>(8 + (Legacy ? 0x8C : 0x95));
+        if (std::memcmp(gate, Legacy ? "\x0F\x28\xE9\xF3\x0F\x5C\xE8\x0F\x2F\xE5\x0F\x86" :
+            "\x0F\x28\xC4\xF3\x0F\x5C\xC2\x0F\x2F\xC8\x0F\x86", 12) != 0)
+            return false;
+
+        procObjectListsHook = safetyhook::create_mid(lists.get_first(), RefreshProcObjects);
+        if (!procObjectListsHook)
+            return false;
+
+        // ProcessEarlyReject tests the loaded model distance separately from
+        // the capped distance used for alpha. Extend both before the range copy.
         plantVisibilityHooks[0] = safetyhook::create_mid(early.get_first(8), [](SafetyHookContext& regs)
         {
-            if (IsUnlinkedPlant(regs))
+            const auto extension = ProcFadeExtension(regs);
+            if (!extension)
+                return;
+            if (*extension != 0.0f)
             {
-                regs.xmm3.f32[0] += visibilityExtension;
-                (Legacy ? regs.xmm0 : regs.xmm2).f32[0] = PlantFade::PlantAlphaRange;
+                (Legacy ? regs.xmm4 : regs.xmm1).f32[0] += *extension;
+                regs.xmm3.f32[0] += *extension;
             }
+            (Legacy ? regs.xmm0 : regs.xmm2).f32[0] = PlantFade::FixedFadeWidth;
         });
-        // CRenderer::SetupMapEntityVisibility uses both ranges for rejection, then
-        // reloads the numerator offset. Both layouts save the divisor at ESP+1C here.
+        // SetupMapEntityVisibility compares distance + divisor - offset, then
+        // reloads the offset for alpha. Extend the offset only, never the divisor.
         plantVisibilityHooks[1] = safetyhook::create_mid(map.get_first(8), [](SafetyHookContext& regs)
         {
-            if (IsUnlinkedPlant(regs))
+            if (const auto extension = ProcFadeExtension(regs))
             {
-                (Legacy ? regs.xmm0 : regs.xmm3).f32[0] = PlantFade::PlantAlphaRange;
-                *reinterpret_cast<float*>(regs.esp + 0x1C) = PlantFade::PlantAlphaRange;
+                (Legacy ? regs.xmm0 : regs.xmm3).f32[0] = PlantFade::FixedFadeWidth + *extension;
+                *reinterpret_cast<float*>(regs.esp + 0x1C) = PlantFade::FixedFadeWidth;
             }
         });
         plantVisibilityHooks[2] = safetyhook::create_mid(alpha.get_first(8), [](SafetyHookContext& regs)
         {
-            // Shift only the numerator. The saved range still divides by 50.
-            if (IsUnlinkedPlant(regs))
-                (Legacy ? regs.xmm0 : regs.xmm1).f32[0] = PlantFade::PlantAlphaRange + visibilityExtension;
+            if (const auto extension = ProcFadeExtension(regs))
+                (Legacy ? regs.xmm0 : regs.xmm1).f32[0] = PlantFade::FixedFadeWidth + *extension;
         });
         return plantVisibilityHooks[0] && plantVisibilityHooks[1] && plantVisibilityHooks[2];
     }
@@ -338,6 +598,7 @@ namespace
     {
         InstallPlantFade()
         {
+            FusionFix::onInitEvent() += InstallProcModelRange;
             FusionFix::onInitEventAsync() += []
             {
                 InstallPlantCapacities();
@@ -375,12 +636,18 @@ namespace
                 plantMgrBeginUpdateHook = safetyhook::create_inline(begin.get_first(), BeginUpdateWithPlantPreparation);
                 plantMgrPreUpdateOnceForNewCameraPosInternalHook =
                     safetyhook::create_inline(preUpdate.get_first(), PreUpdateWithPlantPreparation);
-                const bool installed = plantMgrBeginUpdateHook && plantMgrPreUpdateOnceForNewCameraPosInternalHook &&
+                const bool installed = procObjectManInitSessionHook && plantMgrBeginUpdateHook &&
+                    plantMgrPreUpdateOnceForNewCameraPosInternalHook &&
                     (legacy ? InstallPlantVisibility<true>() : InstallPlantVisibility<false>());
+                if (installed && !(legacy ? InstallEffectSearch<true>() : InstallEffectSearch<false>()))
+                    OutputDebugStringA("FusionFix plant fade: unsupported procedural effect search signatures\n");
+                else if (installed && !(legacy ? PlantQueue::Install<true>() : PlantQueue::Install<false>()))
+                    OutputDebugStringA("FusionFix plant scheduling unavailable\n");
                 if (!installed)
                 {
                     for (auto& hook : plantVisibilityHooks)
                         hook.reset();
+                    procObjectListsHook.reset();
                     plantMgrBeginUpdateHook.reset();
                     plantMgrPreUpdateOnceForNewCameraPosInternalHook.reset();
                 }

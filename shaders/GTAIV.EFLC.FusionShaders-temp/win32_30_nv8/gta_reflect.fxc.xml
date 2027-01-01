@@ -634,12 +634,7 @@
 			<Item>
 				<DataType>asm</DataType>
 				<File>gta_reflect\gta_reflectPS3.asm</File>
-				<Variables value="7" >
-					<Item>
-						<Type>float4</Type>
-						<Name>shadowmap_res</Name>
-						<Index value="207" />
-					</Item>
+				<Variables value="6" >
 					<Item>
 						<Type>sampler</Type>
 						<Name>EnvironmentSampler</Name>

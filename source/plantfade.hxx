@@ -11,8 +11,9 @@ namespace PlantFade
 {
     // Maximum IDE distance of vegetation referenced by vanilla's surface rules.
     constexpr float MaxAuthoredPlantDistance = 20.0f;
+    constexpr float MaxSurfaceDistance = 30.0f; // cj_proc_wheel
+    constexpr float MaxPlantExtension = 19.2f; // Full at 59.2, first stipple at 75.2 at maximum View Distance.
     constexpr float FixedFadeWidth = 20.0f;
-    constexpr float PlantAlphaRange = FixedFadeWidth / 0.4f; // Shader keeps the last 40% of object alpha.
     constexpr float MinimumMargin = 5.0f;
 
     struct Ranges
@@ -23,25 +24,16 @@ namespace PlantFade
         float visibilityExtension;
     };
 
-    inline std::optional<Ranges> CalculateRanges(float detailFade, float multiplier)
+    inline std::optional<Ranges> CalculateRanges(float multiplier)
     {
-        if (!std::isfinite(detailFade) || detailFade <= 0.0f ||
-            !std::isfinite(multiplier) || multiplier <= 0.0f)
+        if (!std::isfinite(multiplier) || multiplier <= 0.0f)
             return std::nullopt;
 
-        const float original = 20.0f + 0.5f * detailFade;
-        const float required = MaxAuthoredPlantDistance * multiplier +
-            FixedFadeWidth + MinimumMargin;
-        // Keep the original slider response through the midrange. At higher
-        // settings both sliders must allow the extra ten units of visibility.
-        const float extra = 10.0f * std::clamp(std::min(2.0f * multiplier - 3.0f,
-            (detailFade - 60.0f) / 50.0f), 0.0f, 1.0f);
-        const float extension = 10.0f * std::clamp(multiplier - 1.0f, 0.0f, 1.0f) + extra;
-        const float generation = std::max(original + extra, required);
-        const float squared = generation * generation;
-        if (!std::isfinite(squared) || !std::isfinite(generation + 40.0f))
-            return std::nullopt;
-        return Ranges{generation, generation + 40.0f, squared, std::min(extension, generation - required)};
+        // Only vegetation gains extra reach. Cover the longest debris rule as well.
+        const float extension = MaxPlantExtension * std::clamp(multiplier - 1.0f, 0.0f, 1.0f);
+        const float full = std::max(MaxSurfaceDistance * multiplier, MaxAuthoredPlantDistance * multiplier + extension);
+        const float generation = std::min(85.0f, full + FixedFadeWidth + MinimumMargin);
+        return Ranges{generation, generation + 40.0f, generation * generation, extension};
     }
 
     template<typename T> T Read(const void* object, std::size_t offset)

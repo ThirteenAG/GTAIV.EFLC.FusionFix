@@ -98,10 +98,10 @@ namespace GrassInstances
         if (ps != v.originalPS.Get())
         {
             auto code = Code(ps);
-            if (code.size() != 227 || Hash(code) != 0x722d4bbd)
+            if (code.size() != 214 || Hash(code) != 0x5eac03a3)
                 return false;
-            // gta_defaultPS3: mov r20.x, c39.x -> v4.x (TEXCOORD7).
-            code[88] = 0x90000004;
+            // gta_defaultPS3: mul r1.x, r0.w, c39.x -> v4.x (TEXCOORD7).
+            code[89] = 0x90000004;
             code.insert(code.begin() + 64, { 0x0200001f, 0x80070005, 0x90010004 });
             ComPtr<IDirect3DPixelShader9> shader;
             if (FAILED(d->CreatePixelShader(code.data(), &shader)))

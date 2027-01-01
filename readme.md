@@ -212,8 +212,8 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Restored missing lamppost coronas and uncompressed corona texture from console
 - Added new tree LOD atlas based on the PC trees
 - Fixed PC grass models stuck underground
-- Increased vegetation capacity to reduce grass pop-in in dense areas
-- Grass is prepared before it starts fading in. With View Distance and Detail Distance at maximum, the longest-range grass fades between 60 and 80 units
+- Increased vegetation capacity and prioritized visible grass when moving, turning or looking behind in dense areas
+- Grass and other procedural objects, including litter around bins, are prepared ahead of their 20-unit fade. View Distance controls their range independently of Detail Distance
 - Reduced draw calls by grouping compatible grass clumps, including with TAA, DLAA and FSR
 - Fixed vehicle dents disappearing after Alt+Tab or a resolution change and increased the number of vehicles that can show dents from 16 to 40
 - Fixed jagged vehicle reflections

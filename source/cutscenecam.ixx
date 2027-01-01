@@ -171,7 +171,7 @@ namespace CutsceneCuts
 
     export bool IsLookingBehind()
     {
-        return CCamInterface__IsLookingBehind();
+        return CCamInterface__IsLookingBehind && CCamInterface__IsLookingBehind();
     }
 
     // Independent of the optional jitter/timing patches: also supports vanilla camera evaluation.
