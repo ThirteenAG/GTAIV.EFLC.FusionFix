@@ -150,8 +150,42 @@ namespace GrassInstances
         }
     }
 
+    // Resolve the current drawable once per model during list construction.
+    // Only a single LOD, model and geometry can inherit sway for the whole draw.
+    bool HasTreeSway(uint16_t model)
+    {
+        if (!IsRigidPlant(model))
+            return false;
+        auto info = EntityLights::pModelInfos[model];
+        auto ref = *reinterpret_cast<const uintptr_t* const*>(info + 12);
+        auto drawable = ref ? *ref : 0;
+        if (!drawable || *reinterpret_cast<const uintptr_t*>(drawable + 0x44) ||
+            *reinterpret_cast<const uintptr_t*>(drawable + 0x48) || *reinterpret_cast<const uintptr_t*>(drawable + 0x4C))
+            return false;
+        auto lod = *reinterpret_cast<const void* const*>(drawable + 0x40);
+        if (!lod || PlantFade::Read<uint16_t>(lod, 4) != 1)
+            return false;
+        auto models = PlantFade::Read<const void* const*>(lod, 0);
+        if (!models || !*models || PlantFade::Read<uint16_t>(*models, 0x1A) != 1)
+            return false;
+        auto meshes = PlantFade::Read<const void* const*>(*models, 4);
+        return meshes && *meshes && GrassLighting::HasTreeSway(PlantFade::Read<uintptr_t>(*meshes, 0xC));
+    }
+
     void PrepareMotion()
     {
+        // Restored tree sway is independent of the optional grass animation.
+        for (auto model : swayCandidates)
+        {
+            auto& kind = plantKinds[model];
+            const auto current = kind.load(std::memory_order_relaxed);
+            if (current != PlantKind::Vegetation && current != PlantKind::Tree)
+                continue;
+            const auto next = HasTreeSway(model) ? PlantKind::Tree : PlantKind::Vegetation;
+            if (current != next)
+                kind.store(next, std::memory_order_relaxed);
+        }
+
         static auto setting = FusionFixSettings.GetRef("PREF_GRASS_MOTION");
         if (!setting || !setting->get())
             return;
@@ -1137,7 +1171,7 @@ namespace GrassInstances
             }
             // CDrawEntityDC selects a material bucket at +0x35. In mixed groups
             // only cutout sections (3) can bend. Opaque wood and stones stay native.
-            const auto kind = model < plantKinds.size() ? plantKinds[model] : PlantKind::None;
+            const auto kind = model < plantKinds.size() ? plantKinds[model].load(std::memory_order_relaxed) : PlantKind::None;
             if ((kind == PlantKind::Mixed ? command[53] == 3 : moving || kind == PlantKind::Tree) && IsRigidPlant(model))
             {
                 Drain();

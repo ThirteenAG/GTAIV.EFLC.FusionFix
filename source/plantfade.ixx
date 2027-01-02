@@ -18,6 +18,7 @@ import settings;
 import temporal;
 import cutscenecam;
 import nightshadows;
+import memory;
 
 namespace
 {
@@ -92,7 +93,10 @@ namespace
 
     // Model indices are signed 16-bit values. A clump can occur in several
     // surface rules, including both grass and non-grass groups.
-    std::array<PlantKind, 0x8000> plantKinds{};
+    // List preparation can update Vegetation <-> Tree while the render thread
+    // reads the previous list. Only the classification byte is shared.
+    std::array<std::atomic<PlantKind>, 0x8000> plantKinds{};
+    std::vector<uint16_t> swayCandidates;
     SafetyHookMid procModelLookupHook;
 
     // Only whole plants participate in extended visibility and reclamation.
@@ -116,11 +120,6 @@ namespace
             !vegetation(name))
             return PlantKind::Mixed;
 
-        // These cutout replacements originally used gta_trees. Their surface
-        // tags are shared with plants that never had tree sway.
-        if (name == "SM_BUSH3" || name == "SM_BUSH4" || name == "SM_WEED2_" ||
-            name == "SM_WEED3_" || name == "SM_WEED4_" || name == "SM_WEED7_")
-            return PlantKind::Tree;
         if (tag.starts_with("EXT_GRASS_"))
             return PlantKind::Grass;
         if (tag.contains("WOODLAND") || tag.contains("BUSHES"))
@@ -133,7 +132,11 @@ namespace
         // ESI is CProceduralInfo. Reset on its first rule. Camera relocations
         // restart CProcObjectMan without reloading the model definitions.
         if (!*reinterpret_cast<const uint32_t*>(regs.esi + 4))
-            plantKinds.fill(PlantKind::None);
+        {
+            swayCandidates.clear();
+            for (auto& kind : plantKinds)
+                kind.store(PlantKind::None, std::memory_order_relaxed);
+        }
 
         // CProceduralInfo::InitSession has just called CModelInfo::GetModelInfo.
         // EAX is the result. Both cdecl arguments are still on the stack.
@@ -156,7 +159,13 @@ namespace
             return value;
         };
         auto& kind = plantKinds[model];
-        kind = std::max(kind, ClassifyPlant(upper(token + 128), upper(token)));
+        const auto next = ClassifyPlant(upper(token + 128), upper(token));
+        if (next > kind.load(std::memory_order_relaxed))
+        {
+            if (next == PlantKind::Vegetation)
+                swayCandidates.push_back(static_cast<uint16_t>(model));
+            kind.store(next, std::memory_order_relaxed);
+        }
     }
 
     struct ProcObjectEntry

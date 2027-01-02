@@ -5,6 +5,7 @@ module;
 #include <cmath>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <deque>
 #include <intrin.h>
 #include <upscaler/graphics_api.h>
@@ -694,6 +695,22 @@ namespace GrassLighting
         { 680, 0xE5387204A20C31CDull, { 0.209387630f, 0.255201757f, 1.425864697f }, 0, {}, true },
     };
 
+    // FusionFix converted these single-section gta_trees meshes to cutouts.
+    // Match the complete stream before upload, including on immediate-lock builds.
+    constexpr struct TreeSection
+    {
+        uint16_t count;
+        uint64_t hash;
+    } treeSections[] = {
+        { 440, 0xd00f8505da5794bdull },
+        { 336, 0x5baedc4310076565ull },
+        { 156, 0xbb355499bf3fc41dull },
+        {  84, 0x72b1aeab4e66f3a1ull },
+        { 200, 0x22f926ae203c8af5ull },
+        {  72, 0xdda0857ca577a7c1ull },
+    };
+    std::unordered_set<uintptr_t> treeBuffers;
+
     struct Buffer
     {
         uint8_t* vertices;
@@ -766,12 +783,18 @@ namespace GrassLighting
         if (immediate && (!locked || !*reinterpret_cast<uint8_t*>(buffer + 6)))
             return;
         auto first = std::find_if(std::begin(sections), std::end(sections), [count](const Section& s) { return s.count == count; });
-        if (!vertices || first == std::end(sections))
+        auto tree = std::find_if(std::begin(treeSections), std::end(treeSections), [count](const auto& s) { return s.count == count; });
+        if (!vertices || (first == std::end(sections) && tree == std::end(treeSections)))
             return;
 
         uint64_t hash = 14695981039346656037ull;
         for (auto byte : std::span(vertices, count * 36u))
             hash = (hash ^ byte) * 1099511628211ull;
+        if (tree != std::end(treeSections) && tree->hash == hash)
+        {
+            treeBuffers.insert(buffer);
+            return;
+        }
         for (; first != std::end(sections); ++first)
         {
             if (first->count != count || first->hash != hash)
@@ -893,6 +916,7 @@ namespace EarlyUploads
         AcquireSRWLockExclusive(&ListLock);
         Waiting.erase(resource);
         GrassLighting::buffers.erase(resource);
+        GrassLighting::treeBuffers.erase(resource);
         ReleaseSRWLockExclusive(&ListLock);
         ReleaseSRWLockExclusive(&Lock);
     }
@@ -1155,10 +1179,19 @@ namespace EarlyUploads
 
 namespace GrassLighting
 {
+    export bool HasTreeSway(uintptr_t buffer)
+    {
+        AcquireSRWLockShared(&EarlyUploads::ListLock);
+        const bool found = treeBuffers.contains(buffer);
+        ReleaseSRWLockShared(&EarlyUploads::ListLock);
+        return found;
+    }
+
     void Forget(uintptr_t buffer)
     {
         AcquireSRWLockExclusive(&EarlyUploads::ListLock);
         buffers.erase(buffer);
+        treeBuffers.erase(buffer);
         ReleaseSRWLockExclusive(&EarlyUploads::ListLock);
     }
 
