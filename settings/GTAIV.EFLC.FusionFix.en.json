@@ -170,6 +170,8 @@
   "MISC.CenteredVehCam.description": "The vehicle camera is centered behind the vehicle.",
   "MISC.ConsoleAimAnimation": "Console Aim Animation",
   "MISC.ConsoleAimAnimation.description": "When you free aim on foot with a controller, your character's upper body turns with a slight delay, as on consoles.",
+  "MISC.ReleaseLockOnDeath": "Release Lock-On on Death",
+  "MISC.ReleaseLockOnDeath.description": "Auto aim with a controller lets go of a target as soon as it dies, as in The Ballad of Gay Tony. Off keeps the lock until you release it. Applies to all episodes.",
   "MISC.ConsoleAutoExposure.description": "Exposure adapts to light like on the consoles.",
   "MISC.ConsoleCarReflectionsAndDirt": "Console Car Reflections And Dirt",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Stronger car reflections, and cars can be dirty when they appear, like on the consoles.",

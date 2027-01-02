@@ -2456,6 +2456,7 @@ public:
             { "PREF_TRANSPARENTMAPMENU",     "MISC.TransparentMapMenu" },
             { "PREF_EXTENDEDSNIPERCONTROLS", "MISC.ExtendedSniperControls" },
             { "PREF_CONSOLEAIMANIMATION",    "MISC.ConsoleAimAnimation" },
+            { "PREF_RELEASELOCKON",          "MISC.ReleaseLockOnDeath" },
             { "PREF_TIMEDEVENTS",            "MISC.TimedEvents" },
             { "PREF_VOLUMETRICFOG",          "FOG.VolumetricFog" },
             { "PREF_TONEMAPPING",            "MISC.ToneMapping" },
@@ -2579,6 +2580,7 @@ public:
             constexpr auto sensitivity = "PREF_CONTROLLER_SENSITIVITY";
             AddSetting(screen, "MISC.PadLookSensitivity", sensitivity);
             AddSetting(screen, "MISC.PadAimSensitivity", sensitivity);
+            AddSetting(screen, "MISC.ReleaseLockOnDeath", sensitivity);
             if (screen == MenuScreen::ControllerOptions)
             {
                 AddEmptyLine(screen, sensitivity);

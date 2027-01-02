@@ -170,6 +170,8 @@
   "MISC.CenteredVehCam.description": "Die Fahrzeugkamera ist mittig hinter dem Fahrzeug.",
   "MISC.ConsoleAimAnimation": "Zielanimation wie auf Konsolen",
   "MISC.ConsoleAimAnimation.description": "Beim freien Zielen zu Fuß mit einem Controller dreht sich der Oberkörper wie auf Konsolen leicht verzögert.",
+  "MISC.ReleaseLockOnDeath": "Zielerfassung bei Tod lösen",
+  "MISC.ReleaseLockOnDeath.description": "Die automatische Zielerfassung mit dem Controller lässt ein Ziel los, sobald es stirbt, wie in The Ballad of Gay Tony. Aus hält die Erfassung, bis du sie löst. Gilt für alle Episoden.",
   "MISC.ConsoleAutoExposure.description": "Die Belichtung passt sich wie auf den Konsolen dem Licht an.",
   "MISC.ConsoleCarReflectionsAndDirt": "Konsolen-Fahrzeugspiegelungen und -schmutz",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Stärkere Fahrzeugspiegelungen, und Fahrzeuge können beim Erscheinen schmutzig sein, wie auf den Konsolen.",

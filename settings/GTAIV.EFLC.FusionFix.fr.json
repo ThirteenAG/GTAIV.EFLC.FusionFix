@@ -170,6 +170,8 @@
   "MISC.CenteredVehCam.description": "La caméra du véhicule est centrée derrière le véhicule.",
   "MISC.ConsoleAimAnimation": "Visée comme sur console",
   "MISC.ConsoleAimAnimation.description": "En visée libre à pied avec une manette, le buste tourne avec un léger retard, comme sur console.",
+  "MISC.ReleaseLockOnDeath": "Libérer la cible à sa mort",
+  "MISC.ReleaseLockOnDeath.description": "La visée automatique à la manette libère la cible dès sa mort, comme dans The Ballad of Gay Tony. Désactivé, elle la garde jusqu'à ce que vous la relâchiez. S'applique à tous les épisodes.",
   "MISC.ConsoleAutoExposure.description": "L'exposition s'adapte à la lumière comme sur les consoles.",
   "MISC.ConsoleCarReflectionsAndDirt": "Reflets et saleté des voitures des consoles",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Reflets des voitures plus prononcés, et les voitures peuvent être sales à leur apparition, comme sur les consoles.",

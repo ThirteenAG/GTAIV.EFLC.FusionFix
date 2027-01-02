@@ -155,6 +155,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Instant Taxi Stop**, makes the taxi stop immediately after skipping taxi ride journey
 - **Look-Around Sensitivity**, controls the look sensitivity when using controller
 - **Aiming Sensitivity**, controls the aim sensitivity when using controller
+- **Release Lock-On on Death**, makes auto aim with a controller let go of a target when it dies, in all episodes (off by default, originally only in TBoGT)
 - **Console Aim Animation**, restores the slight delay in upper-body rotation when free aiming on foot with a controller (off by default)
 - **Mouse Look Sensitivity**, controls the look sensitivity when using mouse
 - **Mouse Aim Sensitivity**, controls the aim sensitivity when using mouse

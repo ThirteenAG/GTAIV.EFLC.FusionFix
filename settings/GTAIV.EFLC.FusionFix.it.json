@@ -170,6 +170,8 @@
   "MISC.CenteredVehCam.description": "La telecamera del veicolo è centrata dietro il veicolo.",
   "MISC.ConsoleAimAnimation": "Animazione di mira da console",
   "MISC.ConsoleAimAnimation.description": "Quando usi la mira libera a piedi con un controller, il busto ruota con un leggero ritardo, come su console.",
+  "MISC.ReleaseLockOnDeath": "Rilascia bersaglio alla morte",
+  "MISC.ReleaseLockOnDeath.description": "La mira automatica con il controller rilascia il bersaglio appena muore, come in The Ballad of Gay Tony. Se disattivata, lo mantiene finché non lo rilasci. Vale per tutti gli episodi.",
   "MISC.ConsoleAutoExposure.description": "L'esposizione si adatta alla luce come sulle console.",
   "MISC.ConsoleCarReflectionsAndDirt": "Riflessi e sporco delle auto delle console",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Riflessi delle auto più intensi, e le auto possono apparire sporche, come sulle console.",

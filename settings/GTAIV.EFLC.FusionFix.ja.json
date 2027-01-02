@@ -170,6 +170,8 @@
   "MISC.CenteredVehCam.description": "乗り物のカメラが車両の真後ろに位置します。",
   "MISC.ConsoleAimAnimation": "家庭用版の照準アニメーション",
   "MISC.ConsoleAimAnimation.description": "徒歩時にコントローラーで自由照準を使うと、家庭用版と同様に上半身が少し遅れて回転します。",
+  "MISC.ReleaseLockOnDeath": "死亡時にロックオン解除",
+  "MISC.ReleaseLockOnDeath.description": "コントローラーの自動照準が、The Ballad of Gay Tonyと同様に、標的の死亡と同時にロックオンを解除します。オフの場合は、自分で解除するまで維持します。全エピソードに適用されます。",
   "MISC.ConsoleAutoExposure.description": "コンソール版のように露出が明るさに合わせて変化します。",
   "MISC.ConsoleCarReflectionsAndDirt": "コンソール風の車の反射と汚れ",
   "MISC.ConsoleCarReflectionsAndDirt.description": "コンソール版のように車の反射が強くなり、出現時に車が汚れている場合があります。",

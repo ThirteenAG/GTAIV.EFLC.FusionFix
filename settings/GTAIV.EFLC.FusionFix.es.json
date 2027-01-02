@@ -170,6 +170,8 @@
   "MISC.CenteredVehCam.description": "La cámara del vehículo se centra detrás del vehículo.",
   "MISC.ConsoleAimAnimation": "Animación de apuntado de consola",
   "MISC.ConsoleAimAnimation.description": "Al apuntar libremente a pie con un mando, el torso gira con un ligero retraso, como en consola.",
+  "MISC.ReleaseLockOnDeath": "Soltar objetivo al morir",
+  "MISC.ReleaseLockOnDeath.description": "El apuntado automático con mando suelta al objetivo en cuanto muere, como en The Ballad of Gay Tony. Si está desactivado, lo mantiene hasta que lo sueltes. Se aplica a todos los episodios.",
   "MISC.ConsoleAutoExposure.description": "La exposición se adapta a la luz como en las consolas.",
   "MISC.ConsoleCarReflectionsAndDirt": "Reflejos y suciedad de coches de consola",
   "MISC.ConsoleCarReflectionsAndDirt.description": "Reflejos más intensos en los coches, que además pueden aparecer sucios, como en las consolas.",

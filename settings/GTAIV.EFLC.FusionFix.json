@@ -393,6 +393,11 @@
       "page": "gamepad", "control": [ "slider" ]
     },
     {
+      "id": "MISC.ReleaseLockOnDeath", "type": "bool", "default": 0,
+      "label": "@MISC.ReleaseLockOnDeath", "description": "@MISC.ReleaseLockOnDeath.description",
+      "page": "gamepad", "control": [ "switch", "cycler" ]
+    },
+    {
       "id": "MISC.AutoCenterCamera", "type": "bool", "default": 1,
       "label": "@Auto Center Cam", "description": "@MISC.AutoCenterCamera.description",
       "page": "gamepad", "group": "@group.camera", "control": [ "switch", "cycler" ]

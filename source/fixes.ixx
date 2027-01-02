@@ -2718,10 +2718,15 @@ public:
                 });
             }
 
-            // TBoGT: Keep gamepad auto aim lock-on engaged when the targeted ped has already died
+            // The game releases the gamepad auto aim lock-on when the targeted ped dies only in TBoGT. Use the setting in every episode.
             {
                 auto pattern = find_pattern("75 ? 83 7F ? ? 8B 46", "75 ? 83 7B ? ? 8B 4E");
-                injector::WriteMemory<uint8_t>(pattern.get_first(0), 0xEB, true); // jnz -> jmp
+                static auto ReleaseLockOnHook = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
+                {
+                    static auto release = FusionFixSettings.GetRef("PREF_RELEASELOCKON");
+                    constexpr uint32_t FLAG_ZF = 1u << 6;
+                    regs.eflags = release->get() ? regs.eflags | FLAG_ZF : regs.eflags & ~FLAG_ZF;
+                });
             }
         };
     }
