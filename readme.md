@@ -481,6 +481,12 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 
 If you have an idea for a fix, add a module with its implementation to [source](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/tree/master/source) directory and open a pull request. See [contributing.ixx](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/blob/master/source/contributing.ixx) for reference.
 
+## Camera and depth API
+
+Plugins can use [FusionFixApi.h](source/FusionFixApi.h) to query the main scene's clipping distances, vertical field of view, viewport size, projection jitter and depth encoding, even with temporal anti-aliasing disabled.
+
+Resolve `FusionFix_GetApi` from `GTAIV.EFLC.FusionFix.asi` and request `FUSIONFIX_API_VERSION`. Skip the effect if the table is unavailable or `GetCamera` returns zero. The API supplies camera data only. If you use ReShade, check that the selected depth buffer matches the encoding before converting samples to distances.
+
 ## Building
 
 Run `premake5.bat` to generate the Visual Studio solution in `build`, then build it.
