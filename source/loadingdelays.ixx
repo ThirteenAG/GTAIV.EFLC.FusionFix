@@ -74,6 +74,25 @@ public:
                 pattern = hook::pattern("6A 00 B9 ? ? ? ? E8 ? ? ? ? 5E 83 C4 28 C3");
                 injector::MakeCALL(pattern.get_first(7), CRenderThreadInterface::FlushAfterLoadingScreen, true);
             }
+
+            // Once the device is lost, the render thread pauses until the game's thread resets the device. The game's
+            // thread waits for the render thread before it gets there, four times in a flush, and only lets it go on
+            // when a wait times out, after 4 seconds each. Alt-tabbing in fullscreen while a loading screen appears,
+            // such as after skipping a cutscene, froze the game for up to 22 seconds. A timeout does nothing else,
+            // so it can be short. Complete Edition only.
+            constexpr uint32_t nRenderWaitTimeoutMs = 100;
+            pattern = hook::pattern("68 A0 0F 00 00 FF B6 ? ? ? ? E8 ? ? ? ? 83 C4 0C 84 C0 75 ? C6 05 ? ? ? ? 00 68 A0 0F 00 00 FF B6");
+            if (!pattern.empty())
+            {
+                injector::WriteMemory(pattern.get_first(1), nRenderWaitTimeoutMs, true);
+                injector::WriteMemory(pattern.get_first(31), nRenderWaitTimeoutMs, true);
+            }
+            pattern = hook::pattern("68 A0 0F 00 00 FF 76 0C E8 ? ? ? ? 83 C4 08 84 C0 75 ? EB ? 8D A4 24 00 00 00 00 C6 05 ? ? ? ? 00 68 A0 0F 00 00 FF 76 0C");
+            if (!pattern.empty())
+            {
+                injector::WriteMemory(pattern.get_first(1), nRenderWaitTimeoutMs, true);
+                injector::WriteMemory(pattern.get_first(37), nRenderWaitTimeoutMs, true);
+            }
         };
 
         FusionFix::onInitEvent() += []()
