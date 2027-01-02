@@ -6,6 +6,7 @@ module;
 export module seasonal.snow;
 
 import comvars;
+import memory;
 import natives;
 import timecycext;
 
@@ -153,13 +154,7 @@ private:
     static inline std::function<void()> unsub_OnAfterCopyLight;
     static inline std::function<void()> unsub_onCTimeCycleExtInit;
 
-    struct VertexFormat
-    {
-        float Pos[3];
-        float TexCoord[2];
-    };
-
-    static inline IDirect3DVertexBuffer9* mQuadVertexBuffer;
+    static inline grcResourceCache::QuadVertexBuffer mQuadVertexBuffer;
     static inline IDirect3DVertexDeclaration9* mQuadVertexDecl;
 
     static inline IDirect3DVertexShader9* mSnowVS;
@@ -198,11 +193,7 @@ private:
         mStencilRT = nullptr;
         mDepthRT = nullptr;
 
-        if (mQuadVertexBuffer)
-        {
-            mQuadVertexBuffer->Release();
-            mQuadVertexBuffer = nullptr;
-        }
+        mQuadVertexBuffer.Release();
 
         if (mQuadVertexDecl)
         {
@@ -210,12 +201,7 @@ private:
             mQuadVertexDecl = nullptr;
         }
 
-        if (mSnowTexture)
-        {
-            mSnowTexture->Release();
-            mSnowTexture = nullptr;
-        }
-
+        grcResourceCache::ReleaseResource(std::exchange(mSnowTexture, nullptr));
         ReleaseRenderTarget();
     }
 
@@ -247,11 +233,15 @@ private:
         if (!device)
             return;
 
-        // Load snow texture
+        if (!mSnowTexture)
         {
+            auto textureDevice = grcResourceCache::GetResourceDevice();
+            if (!textureDevice)
+                return;
+
             HMODULE hm = NULL;
             GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&OnDeviceReset, &hm);
-            if (FAILED(D3DXCreateTextureFromResource(device, hm, MAKEINTRESOURCE(IDR_SNOWTX), &mSnowTexture)))
+            if (FAILED(D3DXCreateTextureFromResource(textureDevice, hm, MAKEINTRESOURCE(IDR_SNOWTX), &mSnowTexture)))
                 mSnowTexture = nullptr;
         }
 
@@ -272,42 +262,14 @@ private:
             }
         }
 
-        // Create and fill the fullscreen-quad VB
-        if (!mQuadVertexBuffer)
-        {
-            auto hr = device->CreateVertexBuffer(
-                6u * sizeof(VertexFormat),
-                D3DUSAGE_WRITEONLY,
-                0,
-                D3DPOOL_DEFAULT,
-                &mQuadVertexBuffer,
-                nullptr
-            );
-
-            if (FAILED(hr) || !mQuadVertexBuffer)
-            {
-                mQuadVertexBuffer = nullptr;
-                return;
-            }
-
-            VertexFormat* vertexData = nullptr;
-            hr = mQuadVertexBuffer->Lock(0, 0, reinterpret_cast<void**>(&vertexData), 0);
-            if (FAILED(hr) || !vertexData)
-            {
-                mQuadVertexBuffer->Release();
-                mQuadVertexBuffer = nullptr;
-                return;
-            }
-
-            vertexData[0] = { -1.0f, -1.0f, 0.0f, 0.0f, 1.0f };
-            vertexData[1] = { -1.0f,  1.0f, 0.0f, 0.0f, 0.0f };
-            vertexData[2] = { 1.0f, -1.0f, 0.0f, 1.0f, 1.0f };
-            vertexData[3] = { -1.0f,  1.0f, 0.0f, 0.0f, 0.0f };
-            vertexData[4] = { 1.0f,  1.0f, 0.0f, 1.0f, 0.0f };
-            vertexData[5] = { 1.0f, -1.0f, 0.0f, 1.0f, 1.0f };
-
-            mQuadVertexBuffer->Unlock();
-        }
+        mQuadVertexBuffer.Create(D3DUSAGE_WRITEONLY, {
+            { -1.0f, -1.0f, 0.0f, 0.0f, 1.0f },
+            { -1.0f,  1.0f, 0.0f, 0.0f, 0.0f },
+            {  1.0f, -1.0f, 0.0f, 1.0f, 1.0f },
+            { -1.0f,  1.0f, 0.0f, 0.0f, 0.0f },
+            {  1.0f,  1.0f, 0.0f, 1.0f, 0.0f },
+            {  1.0f, -1.0f, 0.0f, 1.0f, 1.0f }
+        });
     }
 
     static auto OnBuildRenderListInit() -> void
@@ -347,6 +309,12 @@ private:
         OnDeviceReset();
     }
 
+    static bool ResourcesReady()
+    {
+        return mQuadVertexBuffer.Get() && mQuadVertexDecl && mBlitVS && mBlitPS && mSnowVS && mSnowPS &&
+            mDiffuseRT && mNormalRT && mSpecularAoRT && mStencilRT && mDepthRT && mNormalRtCopy && mSnowTexture;
+    }
+
     static auto OnBuildRenderList() -> void
     {
         static auto initialized = false;
@@ -356,15 +324,8 @@ private:
             OnBuildRenderListInit();
         }
 
-        if (!snowEnabled)
+        if (!snowEnabled || !ResourcesReady())
             return;
-
-        // Skip if any required GPU resource is unavailable (e.g., during/after a device reset)
-        if (!mQuadVertexBuffer || !mQuadVertexDecl || !mBlitVS || !mBlitPS || !mSnowVS || !mSnowPS ||
-            !mDiffuseRT || !mNormalRT || !mSpecularAoRT || !mStencilRT || !mDepthRT || !mNormalRtCopy || !mSnowTexture)
-        {
-            return;
-        }
 
         auto mBeforeLightingCB = new T_CB_Generic_NoArgs(OnBeforeLighting);
         if (mBeforeLightingCB)
@@ -373,6 +334,9 @@ private:
 
     static auto OnBeforeLighting() -> void
     {
+        if (!ResourcesReady())
+            return;
+
         auto HasSnow = [](CWeather::eWeatherType /*type*/) -> bool
         {
             return true;
@@ -413,7 +377,7 @@ private:
                 device->SetPixelShader(mBlitPS);
 
                 device->SetVertexDeclaration(mQuadVertexDecl);
-                device->SetStreamSource(0, mQuadVertexBuffer, 0, sizeof(VertexFormat));
+                device->SetStreamSource(0, mQuadVertexBuffer.Get(), 0, sizeof(grcResourceCache::QuadVertexBuffer::Vertex));
 
                 device->SetTexture(0, mNormalRT->mD3DTexture);
 
@@ -432,7 +396,7 @@ private:
             device->SetPixelShader(mSnowPS);
 
             device->SetVertexDeclaration(mQuadVertexDecl);
-            device->SetStreamSource(0, mQuadVertexBuffer, 0, sizeof(VertexFormat));
+            device->SetStreamSource(0, mQuadVertexBuffer.Get(), 0, sizeof(grcResourceCache::QuadVertexBuffer::Vertex));
 
             rage::Vector4 projParams;
             const auto a = currGrcViewport->mFarClip / (currGrcViewport->mFarClip - currGrcViewport->mNearClip);

@@ -15,6 +15,29 @@ import d3dx9_43;
 import settings;
 import windowed;
 
+export namespace DeviceChange
+{
+    std::atomic<int32_t> nChanges = 0;
+    std::atomic<int32_t> nFrameWork = 0;
+}
+
+namespace DeviceChange
+{
+    thread_local bool bRestored = false;
+
+    void __fastcall OnLost()
+    {
+        nChanges++;
+        while (nFrameWork.load())
+            SwitchToThread();
+    }
+
+    void __fastcall OnReset()
+    {
+        bRestored = true;
+    }
+}
+
 #define IDR_HDR_OUTPUT_PS 3101
 #define IDR_HDR_CALIBRATION_PS 3102
 #define IDR_HDR_CALIBRATION_LOGO 3103
@@ -364,7 +387,13 @@ public:
         bool frames = GetTickCount() - nLastFrameStartTick.load() < 500;
         if (frames && _ReturnAddress() != pFrameStartReturn && *pModeChangeRequested && !*pDeviceLost)
             return;
+
+        // Our reset callback can run before other owners recreate their resources. Only the
+        // mode change that dispatched it can resume EndScene, after the native call returns.
+        const bool outerRestored = std::exchange(DeviceChange::bRestored, false);
         ModeChangeHook.unsafe_ccall();
+        if (std::exchange(DeviceChange::bRestored, outerRestored))
+            DeviceChange::nChanges--;
     }
 
     static void InstallModeChangeGate()
@@ -439,6 +468,13 @@ public:
     {
         if (!d3d)
             return;
+
+        // The game's startup constructors clear both callback lists after ASI initialization.
+        // Register in grcDevice::InitClass, before device creation and the first mode change.
+        if (ModeChangeHook)
+            rage::grcDevice::RegisterDeviceCallbacks(
+                rage::grcDevice::Functor0(nullptr, DeviceChange::OnLost, nullptr, 0),
+                rage::grcDevice::Functor0(nullptr, DeviceChange::OnReset, nullptr, 0));
 
         // DirectX 12: the device's first swap chain buffers are float when HDR output is on
         if (OnDriver())

@@ -9,6 +9,7 @@ import common;
 import comvars;
 import compat;
 import graphicsapi;
+import hdr;
 import overlay;
 
 std::vector<std::future<void>> initializationFutures;
@@ -17,26 +18,10 @@ std::vector<std::future<void>> initializationFutures;
 // draws a loading screen. Fusion Fix's end-of-frame work makes Direct3D resources (the shader warm-up and its query,
 // textures and buffers made ahead of their first draw, its own targets and fonts): one made after the game released
 // its resources for the Reset makes the Reset fail ("D3D reset failed", DD3D80). That work is skipped from the game's
-// lost-device callbacks, once the frame's work in progress has finished, until its reset callbacks.
+// lost-device callbacks, once the frame's work in progress has finished, until the game finishes restoring its resources.
 namespace DeviceChange
 {
-    std::atomic<bool> bChanging = false;
-    std::atomic<int32_t> nFrameWork = 0;
     std::mutex frameWorkMutex;
-
-    // Update thread, the game's lost-device callbacks: before it releases its resources
-    void __fastcall OnLost()
-    {
-        bChanging = true;
-        while (nFrameWork.load())
-            SwitchToThread();
-    }
-
-    // After a successful Reset
-    void __fastcall OnReset()
-    {
-        bChanging = false;
-    }
 
     // Update thread: the game binds the scene's depth buffer once, when it creates it, and every frame relies on that binding.
     // End-of-frame work saves the bound depth buffer and restores it afterwards, so a bind in between would be undone: the sky
@@ -53,7 +38,7 @@ namespace DeviceChange
     {
         std::lock_guard lock(frameWorkMutex);
         nFrameWork++;
-        if (!bChanging)
+        if (!nChanges)
         {
             FusionFix::onEndScene().executeAll();
             FusionFix::onAfterEndScene().executeAll();
@@ -105,9 +90,6 @@ void Init()
 {
     // The graphics API first: before the game creates its window and its Direct3D object (graphicsapi.ixx)
     InstallGraphicsApi();
-
-    // With the game's lost-device and reset callbacks
-    rage::grcDevice::RegisterDeviceCallbacks(rage::grcDevice::Functor0(NULL, DeviceChange::OnLost, NULL, 0), rage::grcDevice::Functor0(NULL, DeviceChange::OnReset, NULL, 0));
 
     auto pattern = hook::pattern("E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? B9");
     hbCGameProcess.fun = injector::MakeCALL(pattern.get_first(0), CGameProcessHook, true).get();
