@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <aa/Upscaler.hpp>
+#include "FusionFixApi.h"
 
 export module temporal;
 
@@ -9,6 +10,58 @@ import common;
 import comvars;
 import d3dx9_43;
 import settings;
+
+namespace
+{
+    std::mutex cameraMutex;
+    FusionFixCamera sceneCamera{};
+    uint32_t sceneSequence = 0;
+    bool sampledScene = false;
+
+    int __cdecl GetCameraSnapshot(FusionFixCamera* camera)
+    {
+        if (!camera)
+            return 0;
+        std::lock_guard lock(cameraMutex);
+        *camera = sceneCamera;
+        return camera->sequence != 0;
+    }
+
+    Antialiasing::Jitter ProjectionJitter(const rage::grcViewport& viewport)
+    {
+        return {
+            -(viewport.mProjectionMatrix[2][0] - viewport.field_2D8) * viewport.mWidth * 0.5f,
+            (viewport.mProjectionMatrix[2][1] - viewport.field_2DC) * viewport.mHeight * 0.5f
+        };
+    }
+
+    void PublishCamera(const rage::grcViewport* viewport, uint32_t width, uint32_t height)
+    {
+        std::lock_guard lock(cameraMutex);
+        sceneCamera = {};
+        if (!viewport || !viewport->mIsPerspective || !width || !height ||
+            viewport->mWidth != width || viewport->mHeight != height ||
+            !(viewport->mNearClip > 0 && viewport->mFarClip > viewport->mNearClip && std::isfinite(viewport->mFarClip)))
+            return;
+
+        auto scale = viewport->mProjectionMatrix[1][1];
+        auto jitter = ProjectionJitter(*viewport);
+        if (!(scale > 0 && std::isfinite(scale)) || !std::isfinite(jitter.X) || !std::isfinite(jitter.Y))
+            return;
+
+        if (++sceneSequence == 0)
+            ++sceneSequence;
+        sceneCamera = { sceneSequence, width, height, viewport->mNearClip, viewport->mFarClip,
+            2.0f * std::atan(1.0f / scale), jitter.X, jitter.Y, FUSIONFIX_DEPTH_LOGARITHMIC };
+        sampledScene = true;
+    }
+}
+
+extern "C" __declspec(dllexport) const FusionFixApi* __cdecl FusionFix_GetApi(uint32_t version)
+{
+    static const FusionFixApi api{ sizeof(FusionFixApi), FUSIONFIX_API_VERSION, GetCameraSnapshot };
+    return version == api.version ? &api : nullptr;
+}
 
 export namespace TemporalAA
 {
@@ -394,6 +447,12 @@ public:
     // switched off, and draws go straight to the device again (unless something hooked the draw after us)
     static void UpdateResources()
     {
+        {
+            std::lock_guard lock(cameraMutex);
+            if (!sampledScene)
+                sceneCamera = {};
+            sampledScene = false;
+        }
         // Starts the hub with the first frame, menus and loading screens included: the menu offers DLAA and FSR once
         // the hub reports them usable, before a game is loaded too
         Antialiasing::detail::TheUpscaler().Update(RealDevice());
@@ -540,13 +599,15 @@ public:
 
     static void OnSceneBegin()
     {
+        // CRenderPhaseDeferredLighting_SceneToGBuffer::AddToDrawList follows the viewport command even with AA off.
+        auto viewport = rage::GetCurrentViewport();
+        PublishCamera(viewport, TargetWidth, TargetHeight);
         if (!Ready)
         {
             LastMode = Mode::Off;
             return;
         }
         InstallHooks();
-        auto viewport = rage::GetCurrentViewport();
         StencilRT = rage::grcTextureFactoryPC::GetRTByName("_STENCIL_BUFFER_");
         if (!viewport || !Ready || !StencilRT || !StencilRT->mD3DTexture)
             return;
@@ -554,8 +615,7 @@ public:
         Current.View = Matrix::From(&viewport->mViewMatrix[0][0]);
         Current.Projection = Matrix::From(&viewport->mProjectionMatrix[0][0]);
         Current.RenderedViewProjection = Current.View * Current.Projection;
-        Current.Jitter.X = -(viewport->mProjectionMatrix[2][0] - viewport->field_2D8) * viewport->mWidth * 0.5f;
-        Current.Jitter.Y = (viewport->mProjectionMatrix[2][1] - viewport->field_2DC) * viewport->mHeight * 0.5f;
+        Current.Jitter = ProjectionJitter(*viewport);
         Current.Projection.m[2][0] = viewport->field_2D8;
         Current.Projection.m[2][1] = viewport->field_2DC;
         Current.ViewProjection = Current.View * Current.Projection;
@@ -1011,6 +1071,7 @@ export namespace TemporalAA
 
     void ReleaseResources()
     {
+        PublishCamera(nullptr, 0, 0);
         Temporal::ReleaseResources();
     }
 
