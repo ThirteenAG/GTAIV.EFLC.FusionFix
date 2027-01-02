@@ -981,6 +981,11 @@ public:
 
 export namespace TemporalAA
 {
+    bool IsTrackingEntity()
+    {
+        return !Temporal::EntityStack.empty();
+    }
+
     void ReprojectGrass(const float* current, float* previous)
     {
         if (Temporal::SceneActive && Temporal::Current.Valid)

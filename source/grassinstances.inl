@@ -15,33 +15,182 @@ namespace GrassInstances
     thread_local bool recordingState;
     void __fastcall ExecuteNative(uint8_t* command, void*);
 
-    bool IsGrass(uint32_t hash)
+    bool IsRigidPlant(uint16_t model)
     {
-        switch (hash)
-        {
-            case 0xC6703094: // cj_proc_plant_12
-            case 0xB89794EF: // cj_proc_plant_13
-            case 0xC6513062: // cj_proc_plant_14
-            case 0x22E5469D: // cj_proc_plant_28
-            case 0x4DF49CBF: // cj_proc_plant_29
-            case 0x9BD55927: // cj_proc_plant_30
-            case 0xAA24140F: // cj_proc_plant_5
-            case 0xBDDD3B81: // cj_proc_plant_6
-            return true;
-        default:
+        if (model >= plantKinds.size() || plantKinds[model] == PlantKind::None || !EntityLights::pModelInfos)
             return false;
-        }
+
+        auto info = EntityLights::pModelInfos[model];
+        return info && !*reinterpret_cast<uintptr_t*>(info + 8);
+    }
+
+    bool IsGrass(uint16_t model)
+    {
+        return IsRigidPlant(model) && plantKinds[model] == PlantKind::Grass;
     }
 
     bool UsesCameraMotion(void* entity)
     {
-        if (!entity || !EntityLights::pModelInfos)
-            return false;
-        auto info = EntityLights::ModelInfo(reinterpret_cast<uintptr_t>(entity));
-        return info && !*reinterpret_cast<uintptr_t*>(info + 8) && IsGrass(*reinterpret_cast<uint32_t*>(info + 0x3C));
+        // A scripted copy of the same model can move and needs its own history.
+        return entity && IsGrass(PlantFade::Read<uint16_t>(entity, 0x2E)) &&
+            IsStaticProcBuilding(entity) && ProcObjectSlot(reinterpret_cast<uintptr_t>(entity)).extendRange;
     }
 
     DWORD renderThread = 0;
+
+    // The game builds the list ahead of playback. Send the same parameters to
+    // every clump, including ones which were culled on the preceding frame.
+    struct VehicleContact
+    {
+        float x, y, ground, radius;
+        float dx, dy, dz, inverseLengthSq;
+    };
+
+    struct MotionFrame
+    {
+        float player[4]{};
+        float wind[4]{};
+        VehicleContact vehicles[4]{};
+    };
+    static_assert(sizeof(MotionFrame) == 10 * 4 * sizeof(float));
+    constexpr UINT MotionStart = 180;
+    constexpr UINT MotionCount = 23; // Two frames, Flutter, Shape and the PC+ normal target.
+    MotionFrame motion[2]{};
+    bool moving = false, previousMotion = false;
+    const float* g_wind = nullptr;
+
+    struct GrassMotionDC : CBaseDC
+    {
+        MotionFrame frame;
+
+        void DrawCommand() override
+        {
+            motion[0] = frame;
+            if (!previousMotion)
+                motion[1] = frame;
+            moving = true;
+        }
+
+        int32_t GetSize() override { return sizeof(GrassMotionDC); }
+    };
+
+    void PrepareVehicles(MotionFrame& frame, const rage::Vector4& origin)
+    {
+        auto pool = CVehicle::GetVehiclePool();
+        if (!pool || !CTimer::ms_bScriptPause || *CTimer::ms_bScriptPause)
+            return;
+
+        static const auto dimensions = NativeInvoke::GetNativeHandler(std::to_underlying(Natives::NativeHashes::GET_MODEL_DIMENSIONS));
+        if (!dimensions)
+            return;
+
+        // Keep the four closest grounded vehicles within 25 metres.
+        float distances[4] = { 625, 625, 625, 625 };
+        for (int i = 0; i < pool->GetSize(); ++i)
+        {
+            auto vehicle = pool->GetSlot(i);
+            if (!vehicle)
+                continue;
+            auto m = PlantFade::Read<const rage::Matrix44*>(vehicle, 0x20);
+            if (!m || !(m->at.z > 0.5f))
+                continue;
+            const auto delta = m->pos - origin;
+            const float distance = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
+            if (!(distance < distances[3]))
+                continue;
+
+            const auto handle = pool->GetIndex(vehicle);
+            uint32_t model = 0;
+            Natives::GetCarModel(handle, &model);
+            if (!model || (!Natives::IsThisModelACar(model) && !Natives::IsThisModelABike(model)) ||
+                Natives::IsCarInAirProper(handle))
+                continue;
+
+            Vector3 low{}, high{};
+            // GET_MODEL_DIMENSIONS writes temporary vectors. The void native
+            // wrapper skips the copy back to the two output arguments.
+            NativeContext context;
+            context.Push(model);
+            context.Push(&low);
+            context.Push(&high);
+            dimensions(&context);
+            context.scrNativeCallContext::GetResult<uint32_t>(0);
+            const float radius = (high.fX - low.fX) * 0.5f;
+            const float length = high.fY - low.fY;
+            if (!(radius > 0 && length > 0) || !std::isfinite(radius + length + low.fZ))
+                continue;
+
+            // The model floor follows pitch on slopes. The capsule ends sit
+            // just inside the bumpers, independent of doors and steering.
+            const float x = (low.fX + high.fX) * 0.5f;
+            const float inset = std::min(1.05f * radius, length * 0.5f);
+            const auto start = m->pos + m->right * x + m->up * (low.fY + inset) + m->at * low.fZ;
+            const auto axis = m->up * (length - 2 * inset);
+            const float lengthSq = axis.x * axis.x + axis.y * axis.y;
+            int slot = 3;
+            while (slot > 0 && distance < distances[slot - 1])
+            {
+                distances[slot] = distances[slot - 1];
+                frame.vehicles[slot] = frame.vehicles[slot - 1];
+                --slot;
+            }
+            distances[slot] = distance;
+            frame.vehicles[slot] = { start.x, start.y, start.z, radius,
+                axis.x, axis.y, axis.z, lengthSq > 0 ? 1.0f / lengthSq : 0.0f };
+        }
+
+        // Bound all four footprints around the player so distant clumps skip contact.
+        for (const auto& cap : frame.vehicles)
+        {
+            if (!cap.radius)
+                break;
+            const float x = cap.x - origin.x, y = cap.y - origin.y;
+            const float reach = std::max(std::hypot(x, y), std::hypot(x + cap.dx, y + cap.dy)) + cap.radius;
+            frame.wind[3] = std::max(frame.wind[3], reach * reach);
+        }
+    }
+
+    void PrepareMotion()
+    {
+        static auto setting = FusionFixSettings.GetRef("PREF_GRASS_MOTION");
+        if (!setting || !setting->get())
+            return;
+
+        auto command = new GrassMotionDC();
+        if (!command)
+            return;
+
+        auto& frame = command->frame;
+        frame.wind[3] = 1.0f; // Squared contact range, zero when motion is off.
+        if (auto ped = CPlayer::getLocalPlayerPed())
+        {
+            if (auto matrix = PlantFade::Read<const rage::Matrix44*>(reinterpret_cast<void*>(ped), 0x20))
+            {
+                PrepareVehicles(frame, matrix->pos);
+                frame.player[0] = matrix->pos.x;
+                frame.player[1] = matrix->pos.y;
+                frame.player[2] = matrix->pos.z - 0.4f; // Lower the contact sphere to shin height.
+                frame.player[3] = FindPlayerVehicle(0) ? 0.0f : 0.5f * (180.0f / 255.0f);
+            }
+        }
+
+        // CWind::UpdateTask stores direction times wind speed (normally 0..5).
+        // Every flutter frequency completes a whole number of cycles in 40 s.
+        const float cycle = (*CTimer::m_snTimeInMilliseconds % 40000) / 40000.0f;
+        if (g_wind)
+        {
+            const float x = g_wind[0], y = g_wind[1];
+            const float speed = std::hypot(x, y);
+            if (std::isfinite(speed))
+            {
+                const float scale = 0.005f / std::max(5.0f, speed);
+                frame.wind[0] = x * scale;
+                frame.wind[1] = y * scale;
+            }
+        }
+        frame.wind[2] = cycle;
+        command->Append();
+    }
 
     // World xyz, world-view-projection and previous clip transform. The three
     // unused world w components carry the fade and both lighting scalars.
@@ -55,11 +204,93 @@ namespace GrassInstances
         static constexpr UINT StreamBytes = 4096 * sizeof(Instance);
         UINT streamOffset = 0;
         ComPtr<IDirect3DVertexShader9> vs, originalVS;
+        ComPtr<IDirect3DVertexShader9> motionVS, treeMotionVS, instancedMotionVS, mixedVS;
+        bool motionUnavailable = false;
         ComPtr<IDirect3DPixelShader9> ps, originalPS;
         ComPtr<IDirect3DVertexDeclaration9> decl, originalDecl;
         ComPtr<IDirect3DVertexBuffer9> stream;
     };
     Variants variants;
+
+    bool LoadMotionShaders(Device* d)
+    {
+        HMODULE module{};
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(&LoadMotionShaders), &module);
+        auto load = [&](int id, ComPtr<IDirect3DVertexShader9>& shader)
+        {
+            auto resource = FindResourceW(module, MAKEINTRESOURCEW(id), RT_RCDATA);
+            auto data = resource ? LoadResource(module, resource) : nullptr;
+            auto code = data ? LockResource(data) : nullptr;
+            return code && SUCCEEDED(d->CreateVertexShader(static_cast<const DWORD*>(code), &shader));
+        };
+        return load(135, variants.motionVS) && load(137, variants.treeMotionVS) &&
+            load(136, variants.instancedMotionVS) && load(138, variants.mixedVS);
+    }
+
+    // The ordinary and instanced paths use the same local drawable bounds.
+    // They include model replacements, whereas the IDE box can describe an older mesh.
+    bool SetPlantMotion(Device* d, unsigned model)
+    {
+        auto info = EntityLights::pModelInfos[model];
+        auto ref = info ? *reinterpret_cast<const uintptr_t* const*>(info + 12) : nullptr;
+        auto drawable = ref ? *ref : 0;
+        if (!drawable)
+            return false;
+        const auto* low = reinterpret_cast<const float*>(drawable + 0x20);
+        const auto* high = reinterpret_cast<const float*>(drawable + 0x30);
+        const float height = high[2];
+        const float width = std::max(high[0] - low[0], high[1] - low[1]);
+        if (!(height > 0 && width > 0) || !std::isfinite(height + width))
+            return false;
+
+        // Per-axis travel in metres, then horizontal and vertical cycles per 40 s.
+        // Shape holds inverse height, fixed base fraction, tip weighting and contact.
+        const float amplitude = std::min(0.042f, height * 0.065f);
+        std::array<float, 4> flutter = { amplitude, amplitude * 0.38f, 13, 10 };
+        std::array<float, 4> shape = { 1.0f / height, 0, 0, 1 };
+        if (height > 1.5f && width > 1.5f)
+        {
+            // Large shrubs keep their woody lower branches fixed.
+            flutter = { 0.010f, 0.002f, 8, 6 };
+            shape = { 1.0f / height, 0.4f, 0, 0 };
+        }
+        else if (plantKinds[model] == PlantKind::Grass)
+        {
+            // Upright blades carry most of their area high on the stem.
+            if (height > width)
+            {
+                flutter[0] = std::min(0.032f, amplitude);
+                flutter[2] = 16;
+                flutter[3] = 12;
+                shape[2] = 1;
+            }
+            else
+            {
+                flutter[0] = std::min(width > 3 * height ? 0.029f : 0.036f, 0.013f + 0.035f * height);
+                flutter[1] = width > 2 ? 0.012f : 0.017f;
+                flutter[2] = width > 2 ? 12.f : 13.f;
+            }
+        }
+        else if (plantKinds[model] == PlantKind::Brush && height <= 1.2f && width <= 2 * height)
+        {
+            flutter = { std::min(0.016f, amplitude), 0.007f, 12, 8 };
+        }
+        else if (height > 1.25f && height < 1.5f * width)
+            shape[2] = 0.5f;
+
+        if (plantKinds[model] == PlantKind::Mixed)
+        {
+            // Aim normals above the foliage, preserving the section's baked colours.
+            const float target[] = { (low[0] + high[0]) * 0.5f, (low[1] + high[1]) * 0.5f, height + width * 0.75f, 0 };
+            if (FAILED(d->SetVertexShaderConstantF(MotionStart + 22, target, 1)))
+                return false;
+            if (!moving)
+                flutter = {};
+        }
+        return SUCCEEDED(d->SetVertexShaderConstantF(MotionStart + 20, flutter.data(), 1)) &&
+               SUCCEEDED(d->SetVertexShaderConstantF(MotionStart + 21, shape.data(), 1));
+    }
 
     // Ignore the optional CTAB comment, but require the complete instruction
     // sequence, including all fade, Definition and log-depth constants.
@@ -90,6 +321,43 @@ namespace GrassInstances
         return hash;
     }
 
+    bool DefaultVertexShader(const std::vector<DWORD>& code)
+    {
+        if (code.size() != 186)
+            return false;
+        const auto hash = Hash(code);
+        return hash == 0xa1d95f0a || hash == 0x48f3bdbd;
+    }
+
+    bool PlantLayout(IDirect3DVertexDeclaration9* decl, D3DVERTEXELEMENT9* elements)
+    {
+        constexpr D3DVERTEXELEMENT9 layout[] = {
+            { 0, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+            { 0, 12, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_NORMAL, 0 },
+            { 0, 24, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+            { 0, 28, D3DDECLTYPE_FLOAT2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+            D3DDECL_END()
+        };
+        UINT count = MAXD3DDECLLENGTH + 1;
+        return decl && SUCCEEDED(decl->GetDeclaration(elements, &count)) && count == std::size(layout) &&
+            !std::memcmp(elements, layout, sizeof(layout));
+    }
+
+    bool BeginMotion(Device* d, float* saved)
+    {
+        auto& v = variants;
+        if (v.motionUnavailable)
+            return false;
+        if (!v.instancedMotionVS && !LoadMotionShaders(d))
+        {
+            v.motionUnavailable = true;
+            return false;
+        }
+        static constexpr float noContact[80]{};
+        return SUCCEEDED(d->GetVertexShaderConstantF(MotionStart, saved, MotionCount)) &&
+            SUCCEEDED(d->SetVertexShaderConstantF(MotionStart, moving ? motion[0].player : noContact, 20));
+    }
+
     bool Prepare(Device* d, IDirect3DVertexShader9* vs, IDirect3DPixelShader9* ps, IDirect3DVertexDeclaration9* decl)
     {
         auto& v = variants;
@@ -112,8 +380,7 @@ namespace GrassInstances
         if (vs != v.originalVS.Get())
         {
             auto code = Code(vs);
-            auto hash = Hash(code);
-            if (code.size() != 186 || (hash != 0xa1d95f0a && hash != 0x48f3bdbd))
+            if (!DefaultVertexShader(code))
                 return false;
 
             // gta_defaultVS4/5: c0..3, c8..11, c240..243 -> v4..15.
@@ -147,12 +414,8 @@ namespace GrassInstances
         if (decl != v.originalDecl.Get())
         {
             D3DVERTEXELEMENT9 elements[MAXD3DDECLLENGTH + 1]{};
-            UINT count = std::size(elements);
-            if (FAILED(decl->GetDeclaration(elements, &count)) || count != 5)
+            if (!PlantLayout(decl, elements))
                 return false;
-            for (unsigned i = 0; i < 4; ++i)
-                if (elements[i].Stream || elements[i].UsageIndex || elements[i].Method)
-                    return false;
             for (unsigned i = 0; i < 12; ++i)
                 elements[4 + i] = { 1, WORD(i * 16), D3DDECLTYPE_FLOAT4, 0, D3DDECLUSAGE_TEXCOORD, BYTE(i + 1) };
             elements[16] = D3DDECL_END();
@@ -270,7 +533,7 @@ namespace GrassInstances
         unsigned model, lastRun;
         Constants instances[Limit];
     };
-    // Eight supported models, at most five LOD0 sections per model.
+    // Collect flushes through Draw when a window runs out of section slots.
     Section sections[40]{};
     unsigned currentModel = 0, currentRun = 0;
     bool grouping = false, repeatsInWindow = false;
@@ -484,11 +747,18 @@ namespace GrassInstances
         // All queued sections passed the opaque and depth-write checks in Compatible.
         const bool opaque = (!saved.blend || SUCCEEDED(d->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE))) &&
             (saved.depthWrite || SUCCEEDED(d->SetRenderState(D3DRS_ZWRITEENABLE, TRUE)));
+        float savedMotion[MotionCount * 4];
+        const bool animate = moving && BeginMotion(d, savedMotion);
+        unsigned boundModel = UINT_MAX;
         bool changedConstants = false;
         for (unsigned i = 0; i < sectionCount; ++i)
         {
             auto& part = sections[i];
             auto& mesh = part.mesh;
+            if (animate && boundModel != part.model)
+                boundModel = SetPlantMotion(d, part.model) ? part.model : UINT_MAX;
+            auto instancedVS = boundModel == part.model ? v.instancedMotionVS.Get() : v.vs.Get();
+            auto ordinaryVS = boundModel == part.model ? v.motionVS.Get() : v.originalVS.Get();
             auto draw = [&] { return d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, mesh.vertices, 0, mesh.triangles); };
             bool bound = opaque && SUCCEEDED(d->SetStreamSource(0, mesh.vb, 0, 36)) &&
                 SUCCEEDED(d->SetIndices(mesh.ib)) && SUCCEEDED(d->SetTexture(0, mesh.texture)) &&
@@ -497,7 +767,7 @@ namespace GrassInstances
             if (bound && ready && part.count >= 3)
             {
                 drawn = SUCCEEDED(d->SetVertexDeclaration(v.decl.Get())) &&
-                    SUCCEEDED(d->SetVertexShader(v.vs.Get())) && SUCCEEDED(d->SetPixelShader(v.ps.Get())) &&
+                    SUCCEEDED(d->SetVertexShader(instancedVS)) && SUCCEEDED(d->SetPixelShader(v.ps.Get())) &&
                     SUCCEEDED(d->SetStreamSource(1, v.stream.Get(), base + offsets[i], sizeof(Instance))) &&
                     SUCCEEDED(d->SetStreamSourceFreq(0, D3DSTREAMSOURCE_INDEXEDDATA | part.count)) &&
                     SUCCEEDED(d->SetStreamSourceFreq(1, D3DSTREAMSOURCE_INSTANCEDATA | 1));
@@ -509,7 +779,7 @@ namespace GrassInstances
                 bool ordinary = bound && SUCCEEDED(d->SetStreamSourceFreq(0, 1)) &&
                     SUCCEEDED(d->SetStreamSourceFreq(1, 1)) && SUCCEEDED(d->SetStreamSource(1, nullptr, 0, 0)) &&
                     SUCCEEDED(d->SetVertexDeclaration(v.originalDecl.Get())) &&
-                    SUCCEEDED(d->SetVertexShader(v.originalVS.Get())) && SUCCEEDED(d->SetPixelShader(v.originalPS.Get()));
+                    SUCCEEDED(d->SetVertexShader(ordinaryVS)) && SUCCEEDED(d->SetPixelShader(v.originalPS.Get()));
                 for (unsigned j = 0; j < part.count; ++j)
                     if (!ordinary || !part.instances[j].Restore(d) || FAILED(draw()))
                         fault = true;
@@ -520,6 +790,8 @@ namespace GrassInstances
             part.count = 0;
         }
         bool restored = saved.Restore(d);
+        if (animate)
+            restored &= SUCCEEDED(d->SetVertexShaderConstantF(MotionStart, savedMotion, MotionCount));
         if (changedConstants)
             restored &= previous.Restore(d);
         if (!restored)
@@ -565,6 +837,8 @@ namespace GrassInstances
         ComPtr<IDirect3DBaseTexture9> texture;
         auto* early = preparing;
         auto* hint = early ? std::exchange(early->hint, nullptr) : nullptr;
+        if (early && (!early->singlePass || !StaticGeometry(early->geometry)))
+            return false;
         DWORD cull;
         if (FAILED(d->GetTexture(0, &texture)) || !texture || FAILED(d->GetRenderState(D3DRS_CULLMODE, &cull)))
         {
@@ -578,8 +852,7 @@ namespace GrassInstances
             hint->mesh.triangles == triangles && hint->mesh.texture == texture.Get() && hint->mesh.cull == cull;
         // Reuse only a verified static single-pass section until its final run in this window.
         const bool windowReuse = grouping && lastEntity && repeatsInWindow && matches &&
-            early->singlePass && hint->direct.model && hint->direct == early->direct &&
-            StaticGeometry(early->geometry) && collections % AuditInterval != 0;
+            hint->direct.model && hint->direct == early->direct && collections % AuditInterval != 0;
         if (matches && (!audit || windowReuse))
         {
             i = unsigned(hint - sections);
@@ -659,9 +932,8 @@ namespace GrassInstances
             part.direct = {};
             ++sectionCount;
         }
-        if (valid && early->direct.model && early->singlePass && globalScalars &&
-            !disableEarlyShader && (!cached || audit) && part.geometry == early->geometry &&
-            part.shader == early->shader && StaticGeometry(part.geometry))
+        if (valid && early->direct.model && globalScalars && !disableEarlyShader &&
+            (!cached || audit) && part.geometry == early->geometry && part.shader == early->shader)
         {
             if (instance.alpha[0] != globalScalars[0] || instance.globals[2] != globalScalars[2] ||
                 instance.globals[6] != globalScalars2[2])
@@ -676,15 +948,45 @@ namespace GrassInstances
         return true;
     }
 
+    unsigned ordinaryPlant = UINT_MAX;
+
     HRESULT WINAPI Draw(Device* d, D3DPRIMITIVETYPE type, INT base, UINT low, UINT vertices, UINT start, UINT triangles)
     {
-        if (GetCurrentThreadId() == renderThread && grass && collecting)
+        auto draw = [&] { return d->DrawIndexedPrimitive(type, base, low, vertices, start, triangles); };
+        if (GetCurrentThreadId() != renderThread || (!grass && ordinaryPlant == UINT_MAX))
+            return draw();
+        if (grass && collecting)
         {
             if (type == D3DPT_TRIANGLELIST && !base && !low && !start && Collect(d, vertices, triangles))
                 return D3D_OK;
             Submit();
         }
-        return d->DrawIndexedPrimitive(type, base, low, vertices, start, triangles);
+
+        // Preserve native pixel shaders, temporal entity markers and draw order for
+        // non-batched vegetation, including opaque stems and alpha-clipped leaves.
+        const auto model = grass ? currentModel : ordinaryPlant;
+        const bool tree = plantKinds[model] == PlantKind::Tree;
+        static auto lighting = FusionFixSettings.GetRef("PREF_GRASS_LIGHTING");
+        const bool brighten = plantKinds[model] == PlantKind::Mixed && lighting && lighting->get() == 1;
+        if ((!moving && !tree && !brighten) || recordingState || fault || variants.motionUnavailable || type != D3DPT_TRIANGLELIST)
+            return draw();
+        ComPtr<IDirect3DVertexShader9> vs;
+        ComPtr<IDirect3DVertexDeclaration9> decl;
+        D3DVERTEXELEMENT9 elements[MAXD3DDECLLENGTH + 1];
+        float saved[MotionCount * 4];
+        if (FAILED(d->GetVertexShader(&vs)) || !vs ||
+            (vs.Get() != variants.originalVS.Get() && !DefaultVertexShader(Code(vs.Get()))) ||
+            FAILED(d->GetVertexDeclaration(&decl)) || !decl ||
+            (decl.Get() != variants.originalDecl.Get() && !PlantLayout(decl.Get(), elements)) || !BeginMotion(d, saved))
+            return draw();
+        auto shader = brighten ? variants.mixedVS.Get() : tree ? variants.treeMotionVS.Get() : variants.motionVS.Get();
+        const bool bound = SetPlantMotion(d, model) && SUCCEEDED(d->SetVertexShader(shader));
+        const auto result = draw();
+        if (bound && FAILED(d->SetVertexShader(vs.Get())))
+            fault = true;
+        if (FAILED(d->SetVertexShaderConstantF(MotionStart, saved, MotionCount)))
+            fault = true;
+        return result;
     }
 
     struct Pending
@@ -709,7 +1011,8 @@ namespace GrassInstances
         const unsigned end = runs[length - 1].end;
         grouping = length > 1;
         grass = true;
-        collecting = end - runs->first >= 3 && !fault;
+        // Singles and pairs use the ordinary motion shader with the same validation.
+        collecting = (end - runs->first >= 3 || (moving && !variants.motionUnavailable)) && !fault;
         unsigned r = 0;
         for (unsigned i = runs->first; i < end; ++i)
         {
@@ -804,38 +1107,44 @@ namespace GrassInstances
     void __fastcall Dispatch(uint8_t* command, void*)
     {
         auto execute = (*reinterpret_cast<Execute**>(command))[1];
-        if (GetCurrentThreadId() != renderThread || grass)
+        if (GetCurrentThreadId() != renderThread || grass || ordinaryPlant != UINT_MAX)
             return ExecuteNative(command, nullptr);
         if (!fault && !recordingState && execute == executeEntity && ((PlantFade::Read<unsigned>(command, 4) >> 14) & 0x7ff) == 4 &&
-            !(command[54] & 3) && EntityLights::pModelInfos)
+            !(command[54] & 3))
         {
             auto model = PlantFade::Read<uint16_t>(command, 48);
-            auto info = model < 0x8000 ? EntityLights::pModelInfos[model] : 0;
-            if (info && !*reinterpret_cast<uintptr_t*>(info + 8))
+            if (IsGrass(model) && !TemporalAA::IsTrackingEntity())
             {
-                auto hash = *reinterpret_cast<uint32_t*>(info + 0x3C);
-                if (IsGrass(hash))
+                uint32_t material = PlantFade::Read<uint32_t>(command, 52) & 0xffffff;
+                if (count)
                 {
-                    uint32_t material = PlantFade::Read<uint32_t>(command, 52) & 0xffffff;
-                    if (count)
+                    const auto& prev = pending[count - 1];
+                    if (count == Limit || prev.command + 64 != command || prev.material != material ||
+                        (prev.model != model && (count >= Window || fault || cacheDisabled)))
+                        Drain();
+                    else if (count == Window)
                     {
-                        const auto& prev = pending[count - 1];
-                        if (count == Limit || prev.command + 64 != command || prev.material != material ||
-                            (prev.model != model && (count >= Window || fault || cacheDisabled)))
-                            Drain();
-                        else if (count == Window)
-                        {
-                            // Preserve a growing consecutive run up to the original 32.
-                            unsigned first = count - 1;
-                            while (first && pending[first - 1].model == model)
-                                --first;
-                            if (first)
-                                DrainPrefix(first);
-                        }
+                        // Preserve a growing consecutive run up to the original 32.
+                        unsigned first = count - 1;
+                        while (first && pending[first - 1].model == model)
+                            --first;
+                        if (first)
+                            DrainPrefix(first);
                     }
-                    pending[count++] = { command, material, command[50] / 255.f, model };
-                    return;
                 }
+                pending[count++] = { command, material, command[50] / 255.f, model };
+                return;
+            }
+            // CDrawEntityDC selects a material bucket at +0x35. In mixed groups
+            // only cutout sections (3) can bend. Opaque wood and stones stay native.
+            const auto kind = model < plantKinds.size() ? plantKinds[model] : PlantKind::None;
+            if ((kind == PlantKind::Mixed ? command[53] == 3 : moving || kind == PlantKind::Tree) && IsRigidPlant(model))
+            {
+                Drain();
+                ordinaryPlant = model;
+                ExecuteNative(command, nullptr);
+                ordinaryPlant = UINT_MAX;
+                return;
             }
         }
         Drain();
@@ -1224,16 +1533,25 @@ namespace GrassInstances
         if (!InstallCE() && !InstallLegacy())
             return false;
         TemporalAA::UsesCameraMotion = UsesCameraMotion;
+        // CVisualEffects::Update passes g_wind to CWind::Update after CWeather::Update.
+        auto wind = hook::pattern("24 E8 ? ? ? ? B9 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ? E8 ? ? ? ?");
+        if (wind.size() == 1)
+            g_wind = *wind.get_first<const float*>(7);
+        CRenderPhaseDeferredLighting_SceneToGBuffer::OnBuildRenderList() += PrepareMotion;
         FusionFix::onEndScene() += []
         {
             renderThread = GetCurrentThreadId();
             collections = 0;
+            motion[1] = motion[0];
+            previousMotion = moving;
+            moving = false;
         };
         FusionFix::onBeforeReset() += []
         {
             disableMatrices = disableFade = disableGeometry = false;
             disableEntity = disableEarlyShader = false;
             variants = {};
+            previousMotion = moving = false;
             fault = cacheDisabled = false;
             renderThread = 0;
             device = nullptr;

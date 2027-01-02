@@ -77,12 +77,7 @@ namespace PlantQueue
 
     uintptr_t RequestModel(const Request& r)
     {
-        return r.rule && r.rule->model < 0x8000 && EntityLights::pModelInfos ? EntityLights::pModelInfos[r.rule->model] : 0;
-    }
-
-    bool IsPlant(uintptr_t info)
-    {
-        return info && IsSurfacePlant(*reinterpret_cast<const uint32_t*>(info + 0x3C));
+        return r.rule && r.rule->model < plantKinds.size() && EntityLights::pModelInfos ? EntityLights::pModelInfos[r.rule->model] : 0;
     }
 
     template<bool Legacy> void Added(SafetyHookContext& regs)
@@ -101,7 +96,7 @@ namespace PlantQueue
         if (offset >= queue.count * sizeof(Request))
             return;
         const auto& request = static_cast<Request*>(queue.entries)[offset / sizeof(Request)];
-        if (IsPlant(RequestModel(request)))
+        if (RequestModel(request) && IsSurfacePlant(request.rule->model))
             *record = {{request, Owner(request)}, item->entity, frame};
     }
 
@@ -125,7 +120,7 @@ namespace PlantQueue
         if (!info)
             return 0;
         return *reinterpret_cast<const float*>(info + 0x2C) * effectMultiplier +
-            PlantFade::FixedFadeWidth + (IsPlant(info) ? visibilityExtension : 0.0f);
+            PlantFade::FixedFadeWidth + (IsSurfacePlant(r.rule->model) ? visibilityExtension : 0.0f);
     }
 
     // Removal entries survive until the end of this drain. A triangle slot
@@ -348,9 +343,7 @@ namespace PlantQueue
                     const auto& r = placement.request;
                     if (r.rule != rules + i || r.triangle != item->triangle || !placement.owner || Owner(r) != placement.owner)
                         continue;
-                    auto* e = item->entity;
-                    if ((PlantFade::Read<uint32_t>(e, 40) & 0x3C0) != 64 || PlantFade::Read<uintptr_t>(e, 76) ||
-                        PlantFade::Read<uint8_t>(e, 97) || !(PlantFade::Read<uint32_t>(e, 36) & 0x200000))
+                    if (!IsStaticProcBuilding(item->entity))
                         continue;
                     float m = focus(r), d = DistanceSquared(r);
                     if (m >= -3)

@@ -5,12 +5,15 @@ module;
 #include <d3d9.h>
 #include <wrl/client.h>
 #include <cmath>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
 export module plantfade;
 
 import common;
 import comvars;
+import natives;
 import settings;
 import temporal;
 import cutscenecam;
@@ -85,51 +88,75 @@ namespace
     // freeing its nodes. These records must survive session and camera resets.
     std::array<CEntityItem, ProcObjectCapacity - NativeProcObjectCapacity> extraProcObjects{};
 
-    bool IsSurfacePlant(uint32_t hash)
+    enum class PlantKind : uint8_t { None, Mixed, Vegetation, Brush, Grass, Tree };
+
+    // Model indices are signed 16-bit values. A clump can occur in several
+    // surface rules, including both grass and non-grass groups.
+    std::array<PlantKind, 0x8000> plantKinds{};
+    SafetyHookMid procModelLookupHook;
+
+    // Only whole plants participate in extended visibility and reclamation.
+    bool IsSurfacePlant(unsigned model)
     {
-        switch (hash)
+        return plantKinds[model] > PlantKind::Mixed;
+    }
+
+    PlantKind ClassifyPlant(std::string_view tag, std::string_view name)
+    {
+        auto vegetation = [](std::string_view text)
         {
-            case 0xCD052480: // cj_daisy_1
-            case 0xF0EBA19D: // cj_proc_plant_1
-            case 0xC6703094: // cj_proc_plant_12
-            case 0xC6513062: // cj_proc_plant_14
-            case 0xCE869DE1: // cj_proc_plant_23
-            case 0xDC45395E: // cj_proc_plant_24
-            case 0x4E611D94: // cj_proc_plant_26
-            case 0x22E5469D: // cj_proc_plant_28
-            case 0x4DF49CBF: // cj_proc_plant_29
-            case 0x9BD55927: // cj_proc_plant_30
-            case 0xAA24140F: // cj_proc_plant_5
-            case 0xBDDD3B81: // cj_proc_plant_6
-            case 0x85824AC8: // cj_proc_plant_9
-            case 0xB89794EF: // cj_proc_plant_13
-            case 0xD61B4FF6: // cj_proc_plant_15
-            case 0x2AA7F90E: // cj_proc_plant_17
-            case 0xFF6EA29C: // cj_proc_plant_18
-            case 0x02AA451A: // cj_proc_plant_2
-            case 0xB0D86281: // cj_proc_plant_20
-            case 0xCF94DEF0: // cj_proc_plant_3
-            case 0xE13F0244: // cj_proc_plant_4
-            case 0xB86DB09E: // cj_proc_plant_8
-            case 0xE1325AD1: // cj_proc_weed
-            case 0xA45F6D41: // sm_bush1
-            case 0x235CEB3A: // sm_bush2
-            case 0xC99337A8: // sm_bush3
-            case 0xB82894D3: // sm_bush4
-            case 0xED6AFF57: // sm_bush5
-            case 0xF5848F92: // sm_bush6
-            case 0x807022C4: // sm_plant3
-            case 0x706B2A4C: // sm_weed1_
-            case 0x07ACDE81: // sm_weed2_
-            case 0x1BFE839C: // sm_weed3_
-            case 0x078F4E26: // sm_weed4_
-            case 0x4F06EBEC: // sm_weed5_
-            case 0x2D229BA0: // sm_weed6_
-            case 0xDC7BF734: // sm_weed7_
-            return true;
-        default:
-            return false;
-        }
+            return text.contains("GRASS") || text.contains("PLANT") || text.contains("WEED") ||
+                   text.contains("BUSH") || text.contains("FLOWER");
+        };
+        if (!vegetation(tag))
+            return PlantKind::None;
+
+        // Mixed groups such as EXT_WEEDS_ROCKS also place rigid litter.
+        if ((tag.contains("ROCK") || tag.contains("RUBBLE") || tag.contains("STONE") || tag.contains("DEBRIS")) &&
+            !vegetation(name))
+            return PlantKind::Mixed;
+
+        // These cutout replacements originally used gta_trees. Their surface
+        // tags are shared with plants that never had tree sway.
+        if (name == "SM_BUSH3" || name == "SM_BUSH4" || name == "SM_WEED2_" ||
+            name == "SM_WEED3_" || name == "SM_WEED4_" || name == "SM_WEED7_")
+            return PlantKind::Tree;
+        if (tag.starts_with("EXT_GRASS_"))
+            return PlantKind::Grass;
+        if (tag.contains("WOODLAND") || tag.contains("BUSHES"))
+            return PlantKind::Brush;
+        return PlantKind::Vegetation;
+    }
+
+    void ClassifyProcModel(SafetyHookContext& regs)
+    {
+        // ESI is CProceduralInfo. Reset on its first rule. Camera relocations
+        // restart CProcObjectMan without reloading the model definitions.
+        if (!*reinterpret_cast<const uint32_t*>(regs.esi + 4))
+            plantKinds.fill(PlantKind::None);
+
+        // CProceduralInfo::InitSession has just called CModelInfo::GetModelInfo.
+        // EAX is the result. Both cdecl arguments are still on the stack.
+        // GetIsTypeObject selects the CObject allocation path.
+        if (!regs.eax || (*reinterpret_cast<const uint32_t*>(regs.eax + 0x40) & 4))
+            return;
+        const auto* token = *reinterpret_cast<const char* const*>(regs.esp);
+        const auto model = **reinterpret_cast<const uint32_t* const*>(regs.esp + 4);
+        if (model >= plantKinds.size())
+            return;
+
+        // The parser keeps the current tag immediately after the model buffer,
+        // including on consecutive rows that skip ProcessProcTag.
+        auto upper = [](const char* text)
+        {
+            std::string value(text, strnlen(text, 128));
+            for (char& c : value)
+                if (c >= 'a' && c <= 'z')
+                    c -= 'a' - 'A';
+            return value;
+        };
+        auto& kind = plantKinds[model];
+        kind = std::max(kind, ClassifyPlant(upper(token + 128), upper(token)));
     }
 
     struct ProcObjectEntry
@@ -155,6 +182,15 @@ namespace
         return procObjects[i];
     }
 
+    // Temporal history and reclamation both need a static procedural building
+    // without a linked LOD. The caller also checks ownership by a surface rule.
+    bool IsStaticProcBuilding(const void* entity)
+    {
+        return (PlantFade::Read<uint32_t>(entity, 0x24) & 0x200000) &&
+            (PlantFade::Read<uint32_t>(entity, 0x28) & 0x3C0) == 0x40 &&
+            !PlantFade::Read<uintptr_t>(entity, 0x4C) && !PlantFade::Read<uint8_t>(entity, 0x61);
+    }
+
     void IndexProcObjects(const CEntityItem* items, size_t count)
     {
         for (size_t i = 0; i < count; ++i)
@@ -165,9 +201,9 @@ namespace
                 continue;
 
             const auto entity = reinterpret_cast<uintptr_t>(item.entity);
-            const auto info = EntityLights::ModelInfo(entity);
-            if (info)
-                ProcObjectSlot(entity) = {entity, item.triangle && IsSurfacePlant(*reinterpret_cast<const uint32_t*>(info + 0x3C))};
+            const auto model = PlantFade::Read<uint16_t>(item.entity, 0x2E);
+            if (model < plantKinds.size() && EntityLights::pModelInfos[model])
+                ProcObjectSlot(entity) = {entity, item.triangle && IsSurfacePlant(model)};
         }
     }
 
@@ -269,6 +305,20 @@ namespace
         procObjectManInitSessionHook = safetyhook::create_inline(init.get_first(), InitProcObjectSession);
         if (!procObjectManInitSessionHook)
             return;
+
+        auto procModel = find_pattern(
+            "8D 04 86 50 8D 84 24 48 02 00 00 50 E8 ? ? ? ? 8B E8 83 C4 08 85 ED 0F 84 ? ? ? ? 8B 56 04",
+            "8D 54 8E 0C 52 8D 84 24 44 02 00 00 50 E8 ? ? ? ? 8B E8 83 C4 08 3B EF 0F 84 ? ? ? ? 8B 46 04");
+        if (procModel.size() == 1)
+        {
+            auto* site = procModel.get_first<uint8_t>(legacy ? 18 : 17);
+            // ProcessProcTag and GetModelInfo must address adjacent 128-byte buffers.
+            if (site[-5] == 0xE8 && PlantFade::Read<uint32_t>(site - (legacy ? 94 : 99), 0) ==
+                PlantFade::Read<uint32_t>(site - 10, 0) + 128)
+                procModelLookupHook = safetyhook::create_mid(site, ClassifyProcModel);
+        }
+        if (!procModelLookupHook)
+            OutputDebugStringA("FusionFix procedural plant classification unavailable\n");
 
         // CPlantMgr::Initialise supplies the capacity used by ReloadConfig for the
         // triangle array and both render copies, including their linked indices.

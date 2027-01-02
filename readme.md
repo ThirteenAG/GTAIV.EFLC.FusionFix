@@ -88,6 +88,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Motion Blur**, a separate toggle for motion blur with several intensity levels
 - **Depth of Field**, controls how intense the distant blur is during gameplay and whether it's enabled in cutscenes
 - **Grass Lighting** lets you switch between original PC grass shading and brighter grass (PC+, the default) without restarting the game
+- **Grass Motion** makes grass and small plants react to wind, the player and nearby vehicles, with gentler sway for shrubs (off by default)
 - **Tree Lighting**, offers "PC", "PC" with some improvements ("PC+") and "Console" style tree lighting
 - **Tree Alpha**, offers "PC", "PC" with some improvements ("PC+") and "Console" alpha test reference for trees
 - **Bloom**, a global toggle for bloom
@@ -212,6 +213,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Restored missing lamppost coronas and uncompressed corona texture from console
 - Added new tree LOD atlas based on the PC trees
 - Fixed PC grass models stuck underground
+- Restored wind sway on four weeds and two shrubs and fixed tree sway slowing down at higher frame rates
 - Increased vegetation capacity and prioritized visible grass when moving, turning or looking behind in dense areas
 - Grass and other procedural objects, including litter around bins, are prepared ahead of their 20-unit fade. View Distance controls their range independently of Detail Distance
 - Reduced draw calls by grouping compatible grass clumps, including with TAA, DLAA and FSR
