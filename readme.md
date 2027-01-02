@@ -196,6 +196,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Power lines and cables are drawn opaque, so they stay visible along their whole length and cast shadows
 - Improved ultrawide support
 - Fixed improper VRAM detection on some setups
+- Restored streaming request lists for 29 cutscenes and scripted sequences across GTA IV and both episodes, so the game can request scenery ahead of camera cuts
 - About 500 MB more memory for streaming: the game's system-memory copies of its textures are kept outside its address space until needed
 - Fewer stutters while driving: the game no longer pins its main thread to the first CPU core
 - Shorter hitches when the game has to load the area at once (after a teleport, mission start or fast travel): it continues as soon as the data is read instead of sleeping between checks
