@@ -4,12 +4,12 @@ module;
 #include <upscaler/graphics_api.h>
 #include <WindowStyle.hpp>
 #include <Commctrl.h>
-#include "OverlayInput.hpp"
 
 export module windowed;
 
 import common;
 import comvars;
+import overlay;
 import settings;
 
 // Retain the display before the runtime or game temporarily moves the window during a mode change.
@@ -121,20 +121,135 @@ export void RefreshFullscreenWindow()
         WindowStyle::Unplace(gWnd);
 }
 
+// DXVK replaces the window procedure while the device is exclusive fullscreen. Social Club replaces it after that, so on
+// leaving fullscreen DXVK doesn't put the old one back, but forgets it all the same: its procedure stays in the chain and
+// gives every message to DefWindowProc. The game then gets none (Alt+Enter doesn't go back to fullscreen, the game doesn't
+// pause on focus loss). Here DXVK only sees a procedure of its own for the game's window, called by FullscreenWindowProc,
+// so it can always take it back.
+namespace DxvkWindowProc
+{
+    std::atomic<WNDPROC> proc = nullptr;
+
+    // What DXVK gets as the procedure it replaced
+    LRESULT CALLBACK Next(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        return DefSubclassProc(window, message, wParam, lParam);
+    }
+
+    LONG Get()
+    {
+        auto current = proc.load();
+        return reinterpret_cast<LONG>(current ? current : &Next);
+    }
+
+    LONG Set(LONG value)
+    {
+        auto replacement = reinterpret_cast<WNDPROC>(value);
+        auto previous = proc.exchange(replacement == &Next ? nullptr : replacement);
+        return reinterpret_cast<LONG>(previous ? previous : &Next);
+    }
+
+    LONG WINAPI GetWindowLongA_Hook(HWND window, int index)
+    {
+        return window == gWnd && index == GWL_WNDPROC ? Get() : GetWindowLongA(window, index);
+    }
+
+    LONG WINAPI GetWindowLongW_Hook(HWND window, int index)
+    {
+        return window == gWnd && index == GWL_WNDPROC ? Get() : GetWindowLongW(window, index);
+    }
+
+    LONG WINAPI SetWindowLongA_Hook(HWND window, int index, LONG value)
+    {
+        return window == gWnd && index == GWL_WNDPROC ? Set(value) : SetWindowLongA(window, index, value);
+    }
+
+    LONG WINAPI SetWindowLongW_Hook(HWND window, int index, LONG value)
+    {
+        return window == gWnd && index == GWL_WNDPROC ? Set(value) : SetWindowLongW(window, index, value);
+    }
+
+    // Before the game creates its device, once vulkan.dll is loaded
+    void Install()
+    {
+        static std::once_flag of;
+        std::call_once(of, []()
+        {
+            if (FusionFixGraphicsApi::Running() != FusionFixGraphicsApi::Api::Vulkan)
+                return;
+
+            if (auto dxvk = GetModuleHandleW(FusionFixGraphicsApi::DxvkPath().c_str()))
+            {
+                IATHook::Replace(dxvk, "USER32.DLL",
+                    std::forward_as_tuple("GetWindowLongA", GetWindowLongA_Hook),
+                    std::forward_as_tuple("GetWindowLongW", GetWindowLongW_Hook),
+                    std::forward_as_tuple("SetWindowLongA", SetWindowLongA_Hook),
+                    std::forward_as_tuple("SetWindowLongW", SetWindowLongW_Hook)
+                );
+            }
+        });
+    }
+}
+
+// The game hides the cursor with ShowCursor and DirectInput's exclusive mouse, which count per thread. Closing the Steam
+// overlay can give the mouse back to the game from another thread than the window's: the window's count then stays at
+// "shown", and the game never hides the cursor again because it already has. The cursor's shape doesn't depend on the
+// count, so here the window also has no shape while the game wants no cursor. The overlay sets its own shape and puts
+// back the one it found, so this must not be repeated every frame: it would hide the overlay's cursor.
+namespace MouseCursor
+{
+    bool* pHidden = nullptr;
+
+    // On the window's thread
+    void Hide()
+    {
+        if (pHidden && *pHidden && GetForegroundWindow() == gWnd && !Overlay::IsOpen())
+            SetCursor(nullptr);
+    }
+
+    void Init()
+    {
+        auto pattern = hook::pattern("8A 5C 24 08 3A 1D ? ? ? ? 74");
+        if (pattern.empty())
+            return;
+
+        pHidden = *pattern.get_first<bool*>(6);
+        FusionFix::onGameProcessEvent() += []()
+        {
+            static bool hidden = false;
+            if (hidden != *pHidden)
+            {
+                hidden = *pHidden;
+                Hide();
+            }
+        };
+    }
+}
+
 // A fullscreen window can stretch a lower-resolution back buffer over the desktop. Its physical
 // size is not a request to change the game's render resolution, unlike a resized ordinary window.
 LRESULT CALLBACK FullscreenWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR)
 {
     if (message == WM_SIZE && BorderlessFullscreen())
         return 0;
+    if (message == WM_SETFOCUS)
+        MouseCursor::Hide();
+    if (message == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT && MouseCursor::pHidden && *MouseCursor::pHidden && !Overlay::IsOpen())
+    {
+        SetCursor(nullptr);
+        return TRUE;
+    }
+    if (auto dxvk = DxvkWindowProc::proc.load())
+        return dxvk(window, message, wParam, lParam);
     return DefSubclassProc(window, message, wParam, lParam);
 }
 
 HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle, int X, int Y, int nWidth, int nHeight, HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam)
 {
     gWnd = CreateWindowExA(dwExStyle, lpClassName, lpWindowName, 0, X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
-    GTAIVOverlay::AttachWindow(gWnd);
+    Overlay::AttachWindow(gWnd);
     SetWindowSubclass(gWnd, FullscreenWindowProc, 0x4646574D, 0);
+    DxvkWindowProc::Install();
     SwitchWindowStyle(true);
     return gWnd;
 }
@@ -142,8 +257,9 @@ HWND WINAPI CreateWindowExA_Hook(DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpW
 HWND WINAPI CreateWindowExW_Hook(DWORD dwExStyle, LPCWSTR lpClassName, LPCWSTR lpWindowName, DWORD dwStyle, int X, int Y, int nWidth, int nHeight, HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam)
 {
     gWnd = CreateWindowExW(dwExStyle, lpClassName, lpWindowName, 0, X, Y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam);
-    GTAIVOverlay::AttachWindow(gWnd);
+    Overlay::AttachWindow(gWnd);
     SetWindowSubclass(gWnd, FullscreenWindowProc, 0x4646574D, 0);
+    DxvkWindowProc::Install();
     SwitchWindowStyle(true);
     return gWnd;
 }
@@ -206,6 +322,8 @@ public:
     {
         FusionFix::onInitEvent() += []()
         {
+            MouseCursor::Init();
+
             auto pattern = hook::pattern("33 FF 85 C0 0F 45 F8");
             if (!pattern.empty()) // 1.2.0.32, 1.2.0.43, 1.2.0.59
             {
@@ -259,7 +377,11 @@ public:
             {
                 RememberWindowMonitor();
                 if (value == ModeWindow || value == ModeBorderless)
+                {
                     lastWindowMode = value;
+                    // A fullscreen start turns this on whatever the setting is
+                    *rage::grcDevice::ms_bNoBlockOnLostFocus = FusionFixSettings.Get("PREF_BLOCKONLOSTFOCUS");
+                }
                 // A window mode while the device is still exclusive fullscreen (Alt+Enter, the menu): the game restyles
                 // and places its window itself after the Reset to a window (SetWindowPos_Hook). Restyling and placing it
                 // over the monitor before (MarkFullscreenWindow, DWM attributes) loses exclusive fullscreen on DirectX 12:

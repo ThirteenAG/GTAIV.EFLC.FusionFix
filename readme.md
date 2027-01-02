@@ -81,7 +81,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 #### Display
 
 - **FOV**, adjusts in-game field of view
-- **Language**, switch languages in-game like in previous versions
+- **Language**, switch languages in-game like in previous versions, including Japanese in all three games of the Complete Edition
 - **Definition**, toggle the old fuzzy look from consoles
 - **Console Gamma**, restores contrasted look from consoles
 - **Console Auto Exposure**, restores the stronger auto exposure / eye adaptation effect from consoles
@@ -93,11 +93,12 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Tree Alpha**, offers "PC", "PC" with some improvements ("PC+") and "Console" alpha test reference for trees
 - **Bloom**, a global toggle for bloom
 - **Screen Filter**, an option to change color filters in the main game and episodes
+- **HDR**, HDR output with Vulkan or DirectX 12 and Windows HDR on, with peak brightness and game/UI brightness settings and calibration patterns
 
 #### Graphics
 
 - **FPS Limiter**, set a custom FPS limit, selects from a list of predefined values, or turn it off
-- **Anti-aliasing**, a toggle for FXAA or SMAA
+- **Anti-aliasing**, FXAA, SMAA, TAA, DLAA or FSR; DLAA (NVIDIA only) and FSR work on Vulkan and DirectX 12 and need their files from FusionFixHub's Graphics enhancements page, TAA needs `d3dx9_43.dll`. The menu offers only what can be used
 - **Volumetric Fog**, a more advanced fog shader that hides the edges of the world
 - **Sun Shafts**, a godrays implementation faithful to the original art style
 - **Extended Sunlight Reach**, allows sunlight to reach surfaces that it couldn't before, and increases cloud shading
@@ -114,13 +115,13 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Skip Intro**, added an option to skip intro
 - **Skip Menu**, added an option to skip main menu after startup
 - **Shader Precompilation**, prepares shaders before the menu to reduce stutter when effects first appear. The first launch can take longer.
-- **Letterbox**, draws cutscene borders on top and bottom of the screen
-- **Pillarbox**, draws cutscene borders on screen sides in ultrawide
+- **Cutscene Borders**, draws black bars in cutscenes: on top and bottom of the screen (Letterbox), on the screen sides on wide screens (Pillarbox), both, or off
+- **HUD Aspect Ratio Constraint**, keeps the HUD inside an aspect ratio such as 16:9 or 21:9 on wider screens; Auto places it at the screen edges
 - **Transparent Map Menu**, makes the map screen background transparent
 - **FPS Counter**, shows an episode colored FPS counter on the top left of the screen
-- **Windowed**, toggle windowed mode
-- **Windowed Borderless**, toggle borderless mode
-- **Pause Game On Focus Loss**, pauses the game when it's minimized
+- **Window Mode**, fullscreen, windowed or borderless; Alt+Enter switches between fullscreen and the last window mode
+- **Pause Game On Focus Loss**, pauses the game while its window isn't active
+- **Traffic and Pedestrian Variety**, more different car and pedestrian models on the streets at once (Original, High or Very High); uses more memory and turns itself down while memory runs short
 - **Distant Lights**, offers "PC" and "Console" distant streetlights and traffic, the console ones with denser streetlights and moving traffic lights
 - **LightSyncRGB**, custom ambient lighting for IV, TLAD and TBOGT, health indication on G-Keys, police lights, ammo counter, only Logitech hardware is supported, requires Logitech G HUB app, [**watch full clip on YouTube**](https://www.youtube.com/watch?v=oLxn3q-NnZ0&hd=1)
 
@@ -143,6 +144,8 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Camera Shake**, shake effect has been fixed to work consistently at any frame rate and can be disabled with this option
 - **Stunt Jump Camera**, can be disabled to skip the cinematic camera and slow motion during unique stunt jumps
 - **Fence Climb & Car Jack Camera**, can be disabled to skip the cinematic camera when climbing fences and stealing cars
+- **Falling Camera**, can be disabled to skip the cinematic view when falling from a great height
+- **Look Behind Camera Tilt**, can be disabled to keep the initial camera angle when looking behind in cars and on bikes
 - **Ladder Camera Tilt**, can be disabled to keep the camera from tilting down while climbing ladders
 - **Guided Ladder Camera**, the camera follows the player's height on ladders, limits how far it orbits sideways and keeps the player framed around obstructions
 - **Automatic Camera Centering**, can be disabled to stop the controller camera from leveling itself on foot and turning behind vehicles
@@ -154,13 +157,16 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - **Instant Taxi Stop**, makes the taxi stop immediately after skipping taxi ride journey
 - **Look-Around Sensitivity**, controls the look sensitivity when using controller
 - **Aiming Sensitivity**, controls the aim sensitivity when using controller
+- **Release Lock-On on Death**, makes auto aim with a controller let go of a target when it dies, in all episodes (off by default, originally only in TBoGT)
+- **Console Aim Animation**, restores the slight delay in upper-body rotation when free aiming on foot with a controller (off by default)
 - **Mouse Look Sensitivity**, controls the look sensitivity when using mouse
 - **Mouse Aim Sensitivity**, controls the aim sensitivity when using mouse
 - **Vehicle Camera Centering Delay**, controls the time until vehicle camera auto centering kicks in after moving it
 - **On Foot Camera Centering Delay**, controls the time until on foot camera auto centering kicks in after moving it
 - **Vehicle Camera Turn Speed**, controls the camera turn speed when driving a vehicle and turning
-- **Gamepad Icons**, allows to select various controller icon styles (Xbox 360, Xbox One, PS3, PS4, PS5, Nintendo Switch, Steam Deck)
+- **Gamepad Icons**, allows to select various controller icon styles (Xbox 360, Xbox One, PS3, PS4, PS5, Nintendo Switch, Steam Deck, Steam Controller)
 - **Raw Input**, raw input for menu and adjustments for in-game camera mouse look
+- **Confine Cursor**, keeps the mouse cursor inside the game window while the game is active, so it can't move to another monitor
 
 ## Core/Gameplay Changelog
 
@@ -173,9 +179,13 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - [Fixed various issues related to frame rate](https://github.com/GTAmodding/GTAIV-Issues-List/issues/112)
 - Restored the console stick response and smoothing when free aiming with a controller
 - Fixed crouching and standing camera transitions speeding up at higher frame rates, including while aiming
+- Fixed shots from vehicles missing the crosshair with a custom field of view
 - Cutscene animations follow their audio smoothly at any frame rate, without trembling and without drifting out of sync
 - Fixed the game, script and screen fade timers running slow at high frame rates, which caused the infinite loading screen around some cutscenes (Off Route)
 - Fixed an infinite loading screen before cutscenes after minimizing or alt-tabbing
+- Fixed Alt+Enter and pausing on focus loss not working on Vulkan after leaving fullscreen
+- Fixed the Windows mouse cursor staying on the screen on Vulkan after closing the Steam overlay
+- Fixed TVs showing the darts scoreboard and other old pictures in cutscenes, and looking broken after the first alt-tab
 - Fixed cops and other peds staying in cover and doing nothing at frame rates above 30
 - [Fixed aiming zoom in TBoGT](https://github.com/GTAmodding/GTAIV-Issues-List/issues/19)
 - [Fixed possible crash when manually dialing a phone number using the keypad in TLAD](https://github.com/GTAmodding/GTAIV-Issues-List/issues/232)
@@ -189,6 +199,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Power lines and cables are drawn opaque, so they stay visible along their whole length and cast shadows
 - Improved ultrawide support
 - Fixed improper VRAM detection on some setups
+- Restored streaming request lists for 29 cutscenes and scripted sequences across GTA IV and both episodes, so the game can request scenery ahead of camera cuts
 - About 500 MB more memory for streaming: the game's system-memory copies of its textures are kept outside its address space until needed
 - Fewer stutters while driving: the game no longer pins its main thread to the first CPU core
 - Shorter hitches when the game has to load the area at once (after a teleport, mission start or fast travel): it continues as soon as the data is read instead of sleeping between checks
@@ -208,6 +219,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Increased vegetation capacity and prioritized visible grass when moving, turning or looking behind in dense areas
 - Grass and other procedural objects, including litter around bins, are prepared ahead of their 20-unit fade. View Distance controls their range independently of Detail Distance
 - Reduced draw calls by grouping compatible grass clumps, including with TAA, DLAA and FSR
+- Fixed vehicle dents disappearing after Alt+Tab or a resolution change and increased the number of vehicles that can show dents from 16 to 40
 - Fixed jagged vehicle reflections
 - LOD lights now appear at the appropriate time and can render in cutscene, like on the console version
 - Added an option to allow depth related postfx effect to render behind transparent objects properly
@@ -224,7 +236,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Vehicles and the people in them keep their night shadows while the player's headlights cast theirs; lampposts no longer shadow their own light
 - The player's headlights cast shadows: the game never passed their shadow to the lighting, so nothing ever showed it. Their shadows are aimed along the beam, much sharper, and fade out 35 metres ahead
 - Interiors seen through doorways and windows now block the sun, so their shadows no longer go missing
-- Streetlights and other lamps just behind the camera keep lighting the ground in view, instead of switching off when the camera turns slightly
+- Streetlights, other lamps and the headlights of nearby vehicles just outside the view keep lighting the ground in view, instead of switching off when the camera turns slightly
 - Added several cheat code to enable seasonal events, restore some unused player assets for Niko and Johnny, speed up game physics, and spawn some vehicles in TLAD and TBoGT, they can be found hidden in relevant locations, or finding them [here](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/blob/master/source/cheats.ixx)
 
 ### Scripts
@@ -332,6 +344,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Restored timecycles from consoles with improved auto exposure and restored missing moon in certain weather
 - Fixed glass shards lacking colors
 - Fixed particles flickering in some situations
+- Fixed particle animations slowing down at low frame rates
 - Restored particle file from console and fixed some broken particles
 - Restored environment reflection intensity from consoles
 - Added an option to restore the more reflective cars from consoles
@@ -344,7 +357,7 @@ Also available for [Max Payne 3](https://github.com/ThirteenAG/MaxPayne3.FusionF
 - Significantly reduced pop-in on higher graphics settings
 - Restored functionality of some rain parameters from visualsettings.dat
 - Fixed black rain droplets and missing refraction
-- Restored console rain density
+- Restored Xbox 360 rain lighting and density
 - Sped up menu and pause transitions
 - Pressed radar zoom out button now will make it stay zoomed out for a few seconds
 - Fixed date won't advance after dying, being busted or respraying at certain time
@@ -485,6 +498,8 @@ GTAIV_DIR=C:\Program Files (x86)\Steam\steamapps\common\Grand Theft Auto IV\GTAI
 ```
 
 The build then copies the built `GTAIV.EFLC.FusionFix.asi` into the `plugins` folder of that game folder, replacing the plugin that is already installed there, and debugging launches `GTAIV.exe` from there. The `.env` file is ignored by git. Without it, nothing is copied.
+
+To rebuild the text, texture dictionaries and archives in `data`, run `buildgxt.bat`, `buildwtd.bat` and `buildimg.bat` from the repository root.
 
 # Reporting more issues
 

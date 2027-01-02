@@ -2,4 +2,5 @@
 3002 RCDATA "CopyDepth.pso"
 3003 RCDATA "Copy.pso"
 3004 RCDATA "BridgeMotion.pso"
+3005 RCDATA "CopyHistory.pso"
 

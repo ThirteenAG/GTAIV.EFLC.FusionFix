@@ -280,6 +280,11 @@
       "page": "controls", "group": "@group.movement", "control": [ "switch", "cycler" ]
     },
     {
+      "id": "MISC.ConsoleAimAnimation", "type": "bool", "default": 0,
+      "label": "@MISC.ConsoleAimAnimation", "description": "@MISC.ConsoleAimAnimation.description",
+      "page": "controls", "group": "@group.movement", "control": [ "switch", "cycler" ]
+    },
+    {
       "id": "MAIN.CameraShake", "type": "bool", "default": 1,
       "label": "@Camera Shake", "description": "@MAIN.CameraShake.description",
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
@@ -292,6 +297,11 @@
     {
       "id": "MISC.CenteredFootCam", "type": "bool", "default": 0,
       "label": "@CenteredFootCam", "description": "@MISC.CenteredFootCam.description",
+      "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
+    },
+    {
+      "id": "MISC.LookBehindCameraTilt", "type": "bool", "default": 1,
+      "label": "@MISC.LookBehindCameraTilt", "description": "@MISC.LookBehindCameraTilt.description",
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
     },
     {
@@ -313,6 +323,11 @@
     {
       "id": "MISC.ActionCamera", "type": "bool", "default": 1,
       "label": "@Action Cam", "description": "@MISC.ActionCamera.description",
+      "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
+    },
+    {
+      "id": "MISC.FallingCamera", "type": "bool", "default": 1,
+      "label": "@MISC.FallingCamera", "description": "@MISC.FallingCamera.description",
       "page": "controls", "group": "@group.camera", "control": [ "switch", "cycler" ]
     },
     {
@@ -388,6 +403,11 @@
       "id": "MISC.PadAimSensitivity", "type": "int", "default": 10, "min": 0, "max": 20, "step": 1,
       "label": "@PadAimSens", "description": "@MISC.PadAimSensitivity.description",
       "page": "gamepad", "control": [ "slider" ]
+    },
+    {
+      "id": "MISC.ReleaseLockOnDeath", "type": "bool", "default": 0,
+      "label": "@MISC.ReleaseLockOnDeath", "description": "@MISC.ReleaseLockOnDeath.description",
+      "page": "gamepad", "control": [ "switch", "cycler" ]
     },
     {
       "id": "MISC.AutoCenterCamera", "type": "bool", "default": 1,
@@ -540,7 +560,7 @@
     },
     {
       "id": "MISC.FixHelicopterSearchlights", "type": "choice", "default": 1,
-      "choices": [ { "value": 0, "label": "Off (may flicker)" }, { "value": 1, "label": "One at a time (up to 10 s)" }, { "value": 2, "label": "All independently" } ],
+      "choices": [ { "value": 0, "label": "Off (may flicker)" }, { "value": 1, "label": "One at a time" }, { "value": 2, "label": "All independently" } ],
       "label": "@MISC.FixHelicopterSearchlights", "description": "@MISC.FixHelicopterSearchlights.description",
       "page": "advanced", "group": "@group.misc", "control": [ "cycler", "dropdown" ], "visibility": "editor", "apply": "restart"
     },

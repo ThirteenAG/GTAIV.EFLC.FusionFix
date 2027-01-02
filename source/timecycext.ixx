@@ -64,7 +64,7 @@ namespace CTimeCycleModifier
             }
         }
 
-        return 0;
+        return -1;
     }
 
     int GetHashFromIndex(int index)
@@ -172,7 +172,11 @@ public:
             float fSSIntensity = -1.0f;
             float fCHSSLightSize = -1.0f;
             sscanf(svLine.data(), "%255s %f %f %f %f %f %f", keyBuffer, &fVolFogDensity, &fVolFogHeightFalloff, &fVolFogAltitudeTweak, &fVolFogPower, &fSSIntensity, &fCHSSLightSize);
-            m_TimecycleModifiers[CTimeCycleModifier::GetIndexFromHash(hashStringLowercaseFromSeed(keyBuffer, 0))] = { fVolFogDensity, fVolFogHeightFalloff, fVolFogAltitudeTweak, fVolFogPower, fSSIntensity, fCHSSLightSize };
+            // Names the game's own modifier files don't have
+            const auto index = CTimeCycleModifier::GetIndexFromHash(hashStringLowercaseFromSeed(keyBuffer, 0));
+            if (index < 0)
+                continue;
+            m_TimecycleModifiers[index] = { fVolFogDensity, fVolFogHeightFalloff, fVolFogAltitudeTweak, fVolFogPower, fSSIntensity, fCHSSLightSize };
         }
     }
 };
@@ -279,7 +283,8 @@ public:
                         float fVolFogPower = 1.0f;
                         float fSSIntensity = 0.002f;
                         float fCHSSLightSize = 500.0f;
-                        sscanf(line.data(), "%f %f %f %f %f %f", &fVolFogDensity, &fVolFogHeightFalloff, &fVolFogAltitudeTweak, &fVolFogPower, &fSSIntensity, &fCHSSLightSize);
+                        // A copy of the line: missing values keep their defaults instead of coming from the next line
+                        sscanf(std::string(line).c_str(), "%f %f %f %f %f %f", &fVolFogDensity, &fVolFogHeightFalloff, &fVolFogAltitudeTweak, &fVolFogPower, &fSSIntensity, &fCHSSLightSize);
                         tmp_fVolFogDensity[h][w] = fVolFogDensity;
                         tmp_fVolFogHeightFalloff[h][w] = fVolFogHeightFalloff;
                         tmp_fVolFogAltitudeTweak[h][w] = fVolFogAltitudeTweak;
@@ -287,27 +292,6 @@ public:
                         tmp_fSSIntensity[h][w] = fSSIntensity;
                         tmp_fCHSSLightSize[h][w] = fCHSSLightSize;
                         break;
-                    }
-                }
-            }
-        }
-
-        {
-            for (int w = 0; w < NUMWEATHERS; ++w)
-            {
-                for (int h = 0; h < NUMHOURS; ++h)
-                {
-                    auto& DirLightColorR = CTimeCycleExt::tmp_fDirLightColorR[h][w];
-                    auto& DirLightColorG = CTimeCycleExt::tmp_fDirLightColorG[h][w];
-                    auto& DirLightColorB = CTimeCycleExt::tmp_fDirLightColorB[h][w];
-                    auto& DirLightMultip = CTimeCycleExt::tmp_fDirLightMultiplier[h][w];
-
-                    if (DirLightColorR == 0.0f && DirLightColorG == 0.0f && DirLightColorB == 0.0f && DirLightMultip < 1.0f)
-                    {
-                        DirLightColorR = (*RainDefaultLight)[0] * (1.0f - DirLightMultip);
-                        DirLightColorG = (*RainDefaultLight)[1] * (1.0f - DirLightMultip);
-                        DirLightColorB = (*RainDefaultLight)[2] * (1.0f - DirLightMultip);
-                        DirLightMultip = (*RainDefaultLight)[3] * (1.0f - DirLightMultip);
                     }
                 }
             }
@@ -422,6 +406,17 @@ public:
         m_fCurrentDirLightColorG = INTERP(m_fDirLightColorG);
         m_fCurrentDirLightColorB = INTERP(m_fDirLightColorB);
         m_fCurrentDirLightMultiplier = INTERP(m_fDirLightMultiplier);
+
+        // Like CSetLightingConstantsRain::PreDraw, use the interpolated multiplier to blend both color and intensity.
+        const float strength = m_fCurrentDirLightMultiplier;
+        if (strength < 1.0f)
+        {
+            const auto& fallback = *RainDefaultLight;
+            m_fCurrentDirLightColorR = std::lerp(fallback[0], m_fCurrentDirLightColorR, strength);
+            m_fCurrentDirLightColorG = std::lerp(fallback[1], m_fCurrentDirLightColorG, strength);
+            m_fCurrentDirLightColorB = std::lerp(fallback[2], m_fCurrentDirLightColorB, strength);
+            m_fCurrentDirLightMultiplier = std::lerp(fallback[3], strength, strength);
+        }
 
         currentTimecycleModifiers.clear();
     }
