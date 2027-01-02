@@ -7,6 +7,7 @@ export module reflectionmsaa;
 
 import common;
 import comvars;
+import memory;
 import d3dx9_43;
 import settings;
 import shaders;
@@ -26,13 +27,7 @@ bool* g_bRenderInteriorReflection = nullptr;
 class ReflectionMSAA
 {
 private:
-    struct VertexFormat
-    {
-        float Pos[3];
-        float TexCoord[2];
-    };
-
-    static inline IDirect3DVertexBuffer9* mQuadVertexBuffer;
+    static inline grcResourceCache::QuadVertexBuffer mQuadVertexBuffer;
     static inline IDirect3DVertexDeclaration9* mQuadVertexDecl;
 
     // Game render targets
@@ -49,11 +44,7 @@ private:
         exterior = nullptr;
         ReleaseExteriorTarget();
 
-        if (mQuadVertexBuffer)
-        {
-            mQuadVertexBuffer->Release();
-            mQuadVertexBuffer = nullptr;
-        }
+        mQuadVertexBuffer.Release();
 
         if (mQuadVertexDecl)
         {
@@ -87,36 +78,18 @@ private:
             }
         }
 
-        // Create and fill the fullscreen-quad VB
-        if (!mQuadVertexBuffer)
-        {
-            if (FAILED(pDevice->CreateVertexBuffer(6 * sizeof(VertexFormat), 0, 0, D3DPOOL_DEFAULT, &mQuadVertexBuffer, nullptr)) || !mQuadVertexBuffer)
-            {
-                mQuadVertexBuffer = nullptr;
-                return;
-            }
-
-            VertexFormat* VertexData = nullptr;
-            if (FAILED(mQuadVertexBuffer->Lock(0, 0, reinterpret_cast<void**>(&VertexData), 0)) || !VertexData)
-            {
-                mQuadVertexBuffer->Release();
-                mQuadVertexBuffer = nullptr;
-                return;
-            }
-
-            // Cover every MSAA sample on the top and left edges. Extend UVs equally
-            // so the shader's half-texel offset still addresses the same pixels.
-            const float edge = ShaderWarmUp::reflectionSamples.load() != D3DMULTISAMPLE_NONE ? -0.5f : 0.0f;
-            const float top = 1.0f - edge;
-            VertexData[0] = { edge, top, 0.0f, edge, edge };
-            VertexData[1] = { edge, 0.0f, 0.0f, edge, 1.0f };
-            VertexData[2] = { 1.0f, top, 0.0f, 1.0f, edge };
-            VertexData[3] = VertexData[1];
-            VertexData[4] = { 1.0f, 0.0f, 0.0f, 1.0f, 1.0f };
-            VertexData[5] = VertexData[2];
-
-            mQuadVertexBuffer->Unlock();
-        }
+        // Cover every MSAA sample on the top and left edges. Extend UVs equally
+        // so the shader's half-texel offset still addresses the same pixels.
+        const float edge = ShaderWarmUp::reflectionSamples.load() != D3DMULTISAMPLE_NONE ? -0.5f : 0.0f;
+        const float top = 1.0f - edge;
+        mQuadVertexBuffer.Create(0, {
+            { edge, top, 0.0f, edge, edge },
+            { edge, 0.0f, 0.0f, edge, 1.0f },
+            { 1.0f, top, 0.0f, 1.0f, edge },
+            { edge, 0.0f, 0.0f, edge, 1.0f },
+            { 1.0f, 0.0f, 0.0f, 1.0f, 1.0f },
+            { 1.0f, top, 0.0f, 1.0f, edge }
+        });
     }
 
     static inline SafetyHookInline shCRenderPhaseInteriorReflection_AddToDrawList;
@@ -249,7 +222,7 @@ private:
         if (!pDevice)
             return;
 
-        if (!ReflectionMapColourRT || !RefMipBlur_VS || !RefMipBlur_PS || !RefMipBlurBlend_PS || !mQuadVertexDecl || !mQuadVertexBuffer)
+        if (!ReflectionMapColourRT || !RefMipBlur_VS || !RefMipBlur_PS || !RefMipBlurBlend_PS || !mQuadVertexDecl || !mQuadVertexBuffer.Get())
             return;
 
         static auto ReflectionResolution = FusionFixSettings.GetRef("PREF_REFLECTION_RESOLUTION");
@@ -351,7 +324,7 @@ private:
             rage::Vector4 PixelOffset{};
 
             pDevice->SetVertexDeclaration(mQuadVertexDecl);
-            pDevice->SetStreamSource(0, mQuadVertexBuffer, 0, sizeof(VertexFormat));
+            pDevice->SetStreamSource(0, mQuadVertexBuffer.Get(), 0, sizeof(grcResourceCache::QuadVertexBuffer::Vertex));
 
             pDevice->SetVertexShader(RefMipBlur_VS);
 

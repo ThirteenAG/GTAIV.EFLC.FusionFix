@@ -803,15 +803,6 @@ PostFxResource PostFxResources;
 class PostFX
 {
 private:
-    struct VertexFormat
-    {
-        float Pos[3];
-        float TexCoord[2];
-    };
-
-    static inline IDirect3DVertexBuffer9* mQuadVertexBuffer;
-    static inline IDirect3DVertexDeclaration9* mQuadVertexDecl;
-
     static inline UINT lastoffset = 0;
     static inline UINT laststride = 0;
 
@@ -861,17 +852,6 @@ private:
         // PostFxResources.mBloomRT         =nullptr;
         // PostFxResources.mCurrentLum      =nullptr;
 
-        if (mQuadVertexBuffer)
-        {
-            mQuadVertexBuffer->Release();
-            mQuadVertexBuffer = nullptr;
-        }
-
-        if (mQuadVertexDecl)
-        {
-            mQuadVertexDecl->Release();
-            mQuadVertexDecl = nullptr;
-        }
         if (PostFxResources.AOEffect)
             PostFxResources.AOEffect->OnLostDevice();
 
@@ -899,31 +879,6 @@ private:
         PostFxResources.ReleaseAOTargets();
         PostFxResources.createTextures(width, height, hm);
         TemporalAA::CreateResources(width, height);
-
-        D3DVERTEXELEMENT9 vertexDeclElements[] =
-        {
-            {0, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0},
-            {0, 12, D3DDECLTYPE_FLOAT2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0},
-            D3DDECL_END()
-        };
-
-        rage::grcDevice::GetD3DDevice()->CreateVertexDeclaration(vertexDeclElements, &mQuadVertexDecl);
-
-        rage::grcDevice::GetD3DDevice()->CreateVertexBuffer(6 * sizeof(VertexFormat), 0, 0, D3DPOOL_DEFAULT, &mQuadVertexBuffer, NULL);
-
-        VertexFormat* vertexData = 0;
-        D3DXVECTOR2 pixelSize = D3DXVECTOR2(1.0f / width, 1.0f / height);
-
-        mQuadVertexBuffer->Lock(0, 0, (void**)&vertexData, 0);
-
-        vertexData[0] = { -1.0f - pixelSize.x, -1.0f + pixelSize.y, 0.0f, 0.0f, 1.0f };
-        vertexData[1] = { -1.0f - pixelSize.x,  1.0f + pixelSize.y, 0.0f, 0.0f, 0.0f };
-        vertexData[2] = { 1.0f - pixelSize.x, -1.0f + pixelSize.y, 0.0f, 1.0f, 1.0f };
-        vertexData[3] = { -1.0f - pixelSize.x,  1.0f + pixelSize.y, 0.0f, 0.0f, 0.0f };
-        vertexData[4] = { 1.0f - pixelSize.x,  1.0f + pixelSize.y, 0.0f, 1.0f, 0.0f };
-        vertexData[5] = { 1.0f - pixelSize.x, -1.0f + pixelSize.y, 0.0f, 1.0f, 1.0f };
-
-        mQuadVertexBuffer->Unlock();
 
         if (PostFxResources.AOEffect)
             PostFxResources.AOEffect->OnResetDevice();

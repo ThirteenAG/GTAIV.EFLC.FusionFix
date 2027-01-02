@@ -586,8 +586,222 @@ namespace grcResourceCache
         count += static_cast<uint32_t>(n);
     }
 
-    // The copies of the add inlined into the destructors use the cache by its address
+    // IV tracks the resources created through its device until they go back through the cache.
+    // Choose the owner once at startup. If we can't pair the calls, use the underlying device for both.
     uintptr_t nCache = 0;
+    uintptr_t nRelease = 0;
+    uintptr_t nTreeSetup = 0;
+    uintptr_t nDrainReturn = 0;
+    uintptr_t nLostReturn = 0;
+
+    export IDirect3DDevice9* GetResourceDevice()
+    {
+        if (nRelease)
+            return rage::grcDevice::GetD3DDevice();
+        return RageDirect3DDevice9::m_pRealDevice ? *RageDirect3DDevice9::m_pRealDevice : nullptr;
+    }
+
+    export void ReleaseResource(IDirect3DResource9* resource)
+    {
+        if (!resource)
+            return;
+
+        if (!nRelease)
+        {
+            resource->Release();
+            return;
+        }
+
+        // The PC grcVertexBufferD3D::ReleaseD3DBufferHack calls the cache with the buffer at +1Ch.
+        // The cache takes ownership even when the call returns zero.
+        auto cache = nCache;
+        auto release = nRelease;
+        if (!nDrainReturn) // 1.0.7.0, 1.1.2.0 retire it immediately
+        {
+            __asm
+            {
+                mov eax, cache
+                mov edi, resource
+                call release
+            }
+        }
+        else if (nLostReturn) // 1.0.8.0, 1.1.3.0
+        {
+            __asm
+            {
+                mov esi, cache
+                mov eax, release
+                push resource
+                call eax
+            }
+        }
+        else // 1.2.x
+            reinterpret_cast<void(__thiscall*)(uintptr_t, IDirect3DResource9*)>(release)(cache, resource);
+    }
+
+    export class QuadVertexBuffer
+    {
+        IDirect3DVertexBuffer9* buffer = nullptr;
+        bool ready = false;
+
+    public:
+        struct Vertex
+        {
+            float x, y, z, u, v;
+        };
+
+        IDirect3DVertexBuffer9* Get() const { return ready ? buffer : nullptr; }
+
+        void Release()
+        {
+            ready = false;
+            ReleaseResource(std::exchange(buffer, nullptr));
+        }
+
+        void Create(DWORD usage, const Vertex (&vertices)[6])
+        {
+            auto device = GetResourceDevice();
+            if (!device || buffer)
+                return;
+
+            IDirect3DVertexBuffer9* vb = nullptr;
+            if (FAILED(device->CreateVertexBuffer(sizeof(vertices), usage, 0, D3DPOOL_DEFAULT, &vb, nullptr)) || !vb)
+                return;
+
+            buffer = vb;
+            void* data = nullptr;
+            if (FAILED(buffer->Lock(0, 0, &data, 0)))
+            {
+                Release();
+                return;
+            }
+
+            if (data)
+                memcpy(data, vertices, sizeof(vertices));
+
+            // Keep a failed unlock out of both the draw and ordinary cache reuse until device loss.
+            if (FAILED(buffer->Unlock()))
+                return;
+
+            if (!data)
+                Release();
+            else
+                ready = true;
+        }
+    };
+
+    void DrainBeforeReset(SafetyHookContext& regs)
+    {
+        // The legacy cleanup is also called from texture cleanup and shutdown. Only look through its
+        // 5Ch locals and four saved registers after identifying the immediate caller.
+        if (regs.esi != nCache || *reinterpret_cast<uintptr_t*>(regs.ebp + 4) != nDrainReturn)
+            return;
+        if (nLostReturn && *reinterpret_cast<uintptr_t*>(regs.ebp + 0x74) != nLostReturn)
+            return;
+
+        auto lock = nLostReturn ? regs.edi : regs.ebx;
+        if (lock != nCache + 0x40760 || !*reinterpret_cast<uintptr_t*>(lock) || !*reinterpret_cast<uintptr_t*>(nCache + 0x40510))
+            return;
+
+        auto& count = *reinterpret_cast<uint32_t*>(nCache + nReleaseCountOffset);
+        if (count || ReleaseOverflow.empty())
+            return;
+
+        // Both locks are still held. Resume at lea edi,[esi+8] to rebuild the tree cursor for each batch.
+        auto pending = ReleaseOverflow.size();
+        RefillReleaseQueue(nCache);
+        if (count && count <= nReleaseQueueSize && pending - ReleaseOverflow.size() == count)
+            regs.eip = nTreeSetup;
+    }
+
+    void InitResetDrain(uint8_t* entry, uintptr_t add, bool ce)
+    {
+        auto loss = hook::pattern(ce
+            ? "FF 76 1C B9 ? ? ? ? E8 ? ? ? ? C7 46 1C 00 00 00 00 B0 01 5E C3"
+            : "8B 47 1C 85 C0 74 ? 56 50 BE ? ? ? ? E8 ? ? ? ? 5E C7 47 1C 00 00 00 00 B0 01 5F C3");
+        if (!nCache || loss.size() != 1)
+            return;
+
+        auto call = loss.get_first<uint8_t>(ce ? 8 : 14);
+        auto release = injector::GetBranchDestination(call).as_int();
+        if (*reinterpret_cast<uintptr_t*>(call - 4) != nCache || release + (ce ? 0x23 : 0x17) != add)
+            return;
+
+        // Both the empty and completed paths must reach the same lock test, past the legacy reload of edi.
+        auto tail = hook::pattern(ce
+            ? "83 BE 48 01 04 00 00 75 B3 83 3B 00 74 07 53 FF 15 ? ? ? ? 5F 5E B0 01"
+            : "83 BE 48 01 04 00 00 75 B3 8B 7C 24 0C 83 3F 00 74 07 57 FF 15 ? ? ? ? 5F B0 01 5E");
+        if (entry[8] != (ce ? 0x52 : 0x54))
+            return;
+        auto tree = entry + 9;
+        auto exit = tree + entry[8];
+        if (tail.size() != 1 || tail.get_first<uint8_t>(ce ? 9 : 13) != exit)
+            return;
+
+        // The last drain follows all the device-loss callbacks and precedes eviction of the idle buffers.
+        uintptr_t lostReturn = 0;
+        uint8_t* drainCall = nullptr;
+        if (ce)
+        {
+            auto lost = hook::pattern("83 EC 58 53 56 57 8B 3D ? ? ? ? 85 FF 7E 14 BE ? ? ? ? 8B 46 0C 56 FF D0 83 C4 04 83 C6 10 4F 75 F1 A1");
+            if (lost.size() != 1)
+                return;
+            drainCall = lost.get_first<uint8_t>(0x88);
+        }
+        else
+        {
+            auto cleanup = hook::pattern("83 C4 04 B8 ? ? ? ? E8 ? ? ? ? F6 05 ? ? ? ? 01 75 ? 09 3D");
+            if (cleanup.size() != 1)
+                return;
+            drainCall = cleanup.get_first<uint8_t>(8);
+            auto wrapper = drainCall - 0x68;
+            if (memcmp(wrapper, "\x83\xEC\x5C", 3) || memcmp(wrapper + 10, "\x53\x55\x56\x57", 4))
+                return;
+
+            // The restore dispatcher has the same loop but a different cleanup call.
+            size_t matches = 0;
+            auto dispatch = hook::pattern("51 56 57 8B 3D ? ? ? ? 85 FF 7E 16 BE ? ? ? ? 8B 46 0C 56 FF D0 83 C4 04 83 C6 10 83 EF 01 75 EF E8 ? ? ? ? 5F 5E 59 C3");
+            dispatch.for_each_result([&](hook::pattern_match match)
+            {
+                auto caller = match.get<uint8_t>(0x23);
+                if (injector::GetBranchDestination(caller).as_int() == reinterpret_cast<uintptr_t>(wrapper))
+                {
+                    lostReturn = reinterpret_cast<uintptr_t>(caller + 5);
+                    ++matches;
+                }
+            });
+            if (matches != 1)
+                return;
+        }
+
+        auto drain = entry - (ce ? 0x22 : 0x27);
+        if (drainCall[-5] != (ce ? 0xB9 : 0xB8) || *reinterpret_cast<uintptr_t*>(drainCall - 4) != nCache ||
+            *drainCall != 0xE8 || injector::GetBranchDestination(drainCall).as_int() != reinterpret_cast<uintptr_t>(drain) ||
+            memcmp(drain, "\x55\x8B\xEC\x83\xE4\xF8", 6))
+            return;
+
+        nTreeSetup = reinterpret_cast<uintptr_t>(tree);
+        nDrainReturn = reinterpret_cast<uintptr_t>(drainCall + 5);
+        nLostReturn = lostReturn;
+        static auto ResetDrainHook = safetyhook::create_mid(exit, DrainBeforeReset);
+        if (ResetDrainHook)
+            nRelease = release;
+    }
+
+    void InitImmediateRelease()
+    {
+        auto loss = hook::pattern("57 8B 7E 1C B8 ? ? ? ? E8 ? ? ? ? C7 46 1C 00 00 00 00 5F B0 01 5E C3");
+        if (loss.size() != 1)
+            return;
+
+        auto release = hook::pattern("56 8B F0 A1 ? ? ? ? 85 C0 74 0E 6A FF 50 FF 15 ? ? ? ? A1 ? ? ? ? 85 FF 75 0F");
+        if (release.size() == 1 && injector::GetBranchDestination(loss.get_first(9)).as_int() == reinterpret_cast<uintptr_t>(release.get_first(0)))
+        {
+            nCache = *loss.get_first<uintptr_t>(5);
+            if (nCache)
+                nRelease = reinterpret_cast<uintptr_t>(release.get_first(0));
+        }
+    }
 
     template<uintptr_t SafetyHookContext::* Resource>
     struct QueueReleaseInline
@@ -599,6 +813,86 @@ namespace grcResourceCache
             regs.ecx = reinterpret_cast<uintptr_t>(slot);
         }
     };
+
+    void InitReleaseQueue(uint8_t* entry)
+    {
+        auto add = hook::pattern("8B 87 48 01 04 00 8D 0C 87 40 89 87 48 01 04 00 89 99 48 01 00 00");
+        bool ce = !add.empty();
+        if (!ce) // 1.0.8.0, 1.1.3.0
+            add = hook::pattern("8B 86 48 01 04 00 8B 54 24 08 8D 48 01 89 8E 48 01 04 00 89 94 86 48 01 00 00");
+        if (add.size() != 1)
+            return;
+
+        // Destructors also append inline. Verify every write before installing any queue hooks.
+        // The count follows the 65536 entries and is read and written at the same address.
+        auto copies = hook::pattern(ce
+            ? "A1 ? ? ? ? 8D 0C 85 ? ? ? ? 40 A3 ? ? ? ? 89 ?"
+            : "A1 ? ? ? ? 8D 0C 85 ? ? ? ? 83 C0 01 A3 ? ? ? ? 89 ?");
+        const auto length = ce ? 20 : 22;
+        std::vector<uint8_t*> writes;
+        copies.for_each_result([&](hook::pattern_match match)
+        {
+            auto at = match.get<uint8_t>(0);
+            auto count = *reinterpret_cast<uintptr_t*>(at + 1);
+            auto queue = *reinterpret_cast<uintptr_t*>(at + 8);
+            if (count == queue + nReleaseQueueSize * sizeof(uint32_t))
+                writes.push_back(at);
+        });
+        if (writes.size() != (ce ? 4 : 3))
+            return;
+
+        auto count = *reinterpret_cast<uintptr_t*>(writes.front() + 1);
+        if (count <= nReleaseCountOffset)
+            return;
+        for (auto at : writes)
+        {
+            if (*reinterpret_cast<uintptr_t*>(at + 1) != count || *reinterpret_cast<uintptr_t*>(at + length - 6) != count ||
+                (at[length - 1] != 0x31 && at[length - 1] != 0x39))
+                return;
+        }
+
+        nCache = count - nReleaseCountOffset;
+        static auto RefillHook = safetyhook::create_mid(entry, [](SafetyHookContext& regs)
+        {
+            RefillReleaseQueue(regs.esi);
+        });
+        if (!RefillHook)
+            return;
+
+        auto site = add.get_first<uint8_t>();
+        if (ce)
+        {
+            struct QueueReleaseHook
+            {
+                void operator()(injector::reg_pack& regs)
+                {
+                    QueueRelease(regs.edi, static_cast<uint32_t>(regs.ebx));
+                }
+            };
+            injector::MakeInline<QueueReleaseHook>(site, site + 22);
+        }
+        else
+        {
+            struct QueueReleaseHook
+            {
+                void operator()(injector::reg_pack& regs)
+                {
+                    QueueRelease(regs.esi, *reinterpret_cast<uint32_t*>(regs.esp + 8));
+                }
+            };
+            injector::MakeInline<QueueReleaseHook>(site, site + 26);
+        }
+
+        for (auto at : writes)
+        {
+            if (at[length - 1] == 0x31)
+                injector::MakeInline<QueueReleaseInline<&SafetyHookContext::esi>>(at, at + length);
+            else
+                injector::MakeInline<QueueReleaseInline<&SafetyHookContext::edi>>(at, at + length);
+        }
+
+        InitResetDrain(entry, reinterpret_cast<uintptr_t>(site), ce);
+    }
 }
 
 // Entities with a drawable take a link from a pool and give it back when the drawable goes; one lock guards the pool and
@@ -1368,8 +1662,6 @@ public:
     {
         FusionFix::onInitEvent() += []()
         {
-            SettingsReader reader;
-
             // Let Windows schedule the main thread across the process's allowed CPUs.
             // CPU affinity mods (Mjolnir IV) patch the same call before us; then there is nothing left to do.
             auto mainAffinity = hook::pattern("6A 01 8B F1 FF 15 ? ? ? ? 50 FF 15 ? ? ? ? E8");
@@ -1490,76 +1782,10 @@ public:
             // Release queue of the resource cache
             pattern = hook::pattern("83 BE 48 01 04 00 00 74 ? 8D 7E 08");
             auto bNewResourceCache = !pattern.empty();
-            if (bNewResourceCache) // 1.0.8.0, 1.1.3.0, 1.2.0.32, 1.2.0.43, 1.2.0.59
-            {
-                // The empty test before the loop that empties the array (cache in esi). Only once per pass: what is left
-                // over beyond a full array waits for the next pass, as anything added after a pass does.
-                static auto RefillHook = safetyhook::create_mid(pattern.get_first(0), [](SafetyHookContext& regs)
-                {
-                    grcResourceCache::RefillReleaseQueue(regs.esi);
-                });
-
-                // The add
-                pattern = hook::pattern("8B 87 48 01 04 00 8D 0C 87 40 89 87 48 01 04 00 89 99 48 01 00 00");
-                auto bNewAddPattern = !pattern.empty();
-                if (bNewAddPattern) // 1.2.0.32, 1.2.0.43, 1.2.0.59
-                {
-                    struct QueueReleaseHook
-                    {
-                        void operator()(injector::reg_pack& regs)
-                        {
-                            grcResourceCache::QueueRelease(regs.edi, static_cast<uint32_t>(regs.ebx));
-                        }
-                    }; injector::MakeInline<QueueReleaseHook>(pattern.get_first(0), pattern.get_first(22));
-
-                    pattern = hook::pattern("A1 ? ? ? ? 8D 0C 85 ? ? ? ? 40 A3");
-                }
-                else // 1.0.8.0, 1.1.3.0
-                {
-                    pattern = hook::pattern("8B 86 48 01 04 00 8B 54 24 08 8D 48 01 89 8E 48 01 04 00 89 94 86 48 01 00 00");
-                    struct QueueReleaseHook
-                    {
-                        void operator()(injector::reg_pack& regs)
-                        {
-                            grcResourceCache::QueueRelease(regs.esi, *reinterpret_cast<uint32_t*>(regs.esp + 8));
-                        }
-                    }; injector::MakeInline<QueueReleaseHook>(pattern.get_first(0), pattern.get_first(26));
-
-                    pattern = hook::pattern("A1 ? ? ? ? 8D 0C 85 ? ? ? ? 83 C0 01 A3");
-                }
-
-                // Its inlined copies: mov eax, [count]; lea ecx, queue[eax*4]; inc eax; mov [count], eax; mov [ecx], reg.
-                // Other arrays are added to the same way: the queue is the one whose count follows its 65536 entries.
-                uintptr_t count = 0;
-                uintptr_t queue = 0;
-                pattern.for_each_result([&](hook::pattern_match match)
-                {
-                    auto at = match.get<uint8_t>(0);
-                    auto matchCount = *reinterpret_cast<uintptr_t*>(at + 1);
-                    auto matchQueue = *reinterpret_cast<uintptr_t*>(at + 8);
-                    if (matchQueue == matchCount - grcResourceCache::nReleaseQueueSize * sizeof(uint32_t))
-                    {
-                        count = matchCount;
-                        queue = matchQueue;
-                    }
-                });
-                grcResourceCache::nCache = count - grcResourceCache::nReleaseCountOffset;
-
-                auto inc = bNewAddPattern ? 1 : 3;
-                auto copies = hook::pattern("A1 " + pattern_str(to_bytes(count)) + "8D 0C 85 " + pattern_str(to_bytes(queue)));
-                copies.count(inc == 1 ? 4 : 3).for_each_result([&](hook::pattern_match match)
-                {
-                    auto at = match.get<uint8_t>(0);
-                    auto end = at + 12 + inc + 5 + 2;
-                    switch (end[-1])
-                    {
-                        case 0x31: injector::MakeInline<grcResourceCache::QueueReleaseInline<&SafetyHookContext::esi>>(at, end); break;
-                        case 0x39: injector::MakeInline<grcResourceCache::QueueReleaseInline<&SafetyHookContext::edi>>(at, end); break;
-                        default: assert(false);
-                    }
-                });
-            }
-            // 1.0.7.0, 1.1.2.0: the cache has no release queue
+            if (pattern.size() == 1)
+                grcResourceCache::InitReleaseQueue(pattern.get_first<uint8_t>());
+            else if (!bNewResourceCache) // 1.0.7.0, 1.1.2.0 have no release queue
+                grcResourceCache::InitImmediateRelease();
 
             // Entity link pool
             {
