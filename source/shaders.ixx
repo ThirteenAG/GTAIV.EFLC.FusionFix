@@ -982,6 +982,49 @@ namespace ShaderWarmUp
 
 class Shaders
 {
+    static inline IDirect3DDevice9* FontDevice{};
+    static inline HRESULT(__stdcall* RealSetSamplerState)(IDirect3DDevice9*, DWORD, D3DSAMPLERSTATETYPE, DWORD){};
+
+    // gta_imPS3 cannot read sampler state. Mirror sampler 0's min and mag filters in b14 and b15.
+    static HRESULT __stdcall SetSamplerState(IDirect3DDevice9* device, DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
+    {
+        auto result = RealSetSamplerState(device, sampler, type, value);
+        if (sampler == 0 && (type == D3DSAMP_MINFILTER || type == D3DSAMP_MAGFILTER) &&
+            device == FontDevice && SUCCEEDED(result))
+        {
+            const BOOL point = value == D3DTEXF_POINT;
+            device->SetPixelShaderConstantB(type == D3DSAMP_MINFILTER ? 14 : 15, &point, 1);
+        }
+        return result;
+    }
+
+    static void TrackFontFilters()
+    {
+        auto device = RageDirect3DDevice9::m_pRealDevice ? *RageDirect3DDevice9::m_pRealDevice : nullptr;
+        if (!device)
+            return;
+
+        // Reset and EndStateBlock can restore SetSamplerState. Keep hooks installed after ours.
+        static void** hookedVTable{};
+        auto vtable = *reinterpret_cast<void***>(device);
+        auto slot = vtable[69];
+        if (slot != reinterpret_cast<void*>(&SetSamplerState) &&
+            (vtable != hookedVTable || slot == reinterpret_cast<void*>(RealSetSamplerState)))
+        {
+            RealSetSamplerState = reinterpret_cast<decltype(RealSetSamplerState)>(slot);
+            injector::WriteMemory(&vtable[69], &SetSamplerState, true);
+            hookedVTable = vtable;
+        }
+
+        // State blocks can replay filter changes without calling SetSamplerState.
+        FontDevice = device;
+        DWORD minFilter{}, magFilter{};
+        device->GetSamplerState(0, D3DSAMP_MINFILTER, &minFilter);
+        device->GetSamplerState(0, D3DSAMP_MAGFILTER, &magFilter);
+        const BOOL point[] = { minFilter == D3DTEXF_POINT, magFilter == D3DTEXF_POINT };
+        device->SetPixelShaderConstantB(14, point, 2);
+    }
+
     static void OnBeforeLighting()
     {
         auto pDevice = rage::grcDevice::GetD3DDevice();
@@ -1070,6 +1113,7 @@ public:
     {
         FusionFix::onInitEvent() += []()
         {
+            FusionFix::onEndScene() += TrackFontFilters;
             ShaderWarmUp::Install();
         };
 
