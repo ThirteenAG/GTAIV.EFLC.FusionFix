@@ -691,8 +691,8 @@ namespace GrassLighting
         { 468, 0x99EA8AD5A7A53DCDull, { 0.259635627f, 0.013367920f, 1.802477121f } },
         { 596, 0x78D60304670E5A45ull, { 0.143442497f, 0.043629814f, 1.772785187f } },
         // weedpatch_md_ingame
-        { 2252, 0xA3DCFC78F69763D9ull, { 0.201667249f, 0.334820449f, 2.359555960f }, 0, {}, true },
-        { 680, 0xE5387204A20C31CDull, { 0.209387630f, 0.255201757f, 1.425864697f }, 0, {}, true },
+        { 2252, 0x6C8D640CAFFFE339ull, { 0.201667249f, 0.334820449f, 2.359555960f }, 0, {}, true },
+        { 680, 0x595C5BE19EFCC459ull, { 0.209387630f, 0.255201757f, 1.425864697f }, 0, {}, true },
     };
 
     // FusionFix converted these single-section gta_trees meshes to cutouts.
