@@ -19,6 +19,7 @@ export module shaders;
 import common;
 import comvars;
 import d3dx9_43;
+import devicehook;
 import hdr;
 import memory;
 import natives;
@@ -983,12 +984,12 @@ namespace ShaderWarmUp
 class Shaders
 {
     static inline IDirect3DDevice9* FontDevice{};
-    static inline HRESULT(__stdcall* RealSetSamplerState)(IDirect3DDevice9*, DWORD, D3DSAMPLERSTATETYPE, DWORD){};
+    static inline DeviceHook<69, HRESULT(__stdcall*)(IDirect3DDevice9*, DWORD, D3DSAMPLERSTATETYPE, DWORD)> SamplerHook;
 
     // gta_imPS3 cannot read sampler state. Mirror sampler 0's min and mag filters in b14 and b15.
     static HRESULT __stdcall SetSamplerState(IDirect3DDevice9* device, DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value)
     {
-        auto result = RealSetSamplerState(device, sampler, type, value);
+        auto result = SamplerHook.Original(device)(device, sampler, type, value);
         if (sampler == 0 && (type == D3DSAMP_MINFILTER || type == D3DSAMP_MAGFILTER) &&
             device == FontDevice && SUCCEEDED(result))
         {
@@ -1004,17 +1005,8 @@ class Shaders
         if (!device)
             return;
 
-        // Reset and EndStateBlock can restore SetSamplerState. Keep hooks installed after ours.
-        static void** hookedVTable{};
-        auto vtable = *reinterpret_cast<void***>(device);
-        auto slot = vtable[69];
-        if (slot != reinterpret_cast<void*>(&SetSamplerState) &&
-            (vtable != hookedVTable || slot == reinterpret_cast<void*>(RealSetSamplerState)))
-        {
-            RealSetSamplerState = reinterpret_cast<decltype(RealSetSamplerState)>(slot);
-            injector::WriteMemory(&vtable[69], &SetSamplerState, true);
-            hookedVTable = vtable;
-        }
+        // Reset and EndStateBlock can restore SetSamplerState
+        SamplerHook.Install(device, &SetSamplerState);
 
         // State blocks can replay filter changes without calling SetSamplerState.
         FontDevice = device;

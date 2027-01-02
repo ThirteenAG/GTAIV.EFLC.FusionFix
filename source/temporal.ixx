@@ -8,6 +8,7 @@ export module temporal;
 import common;
 import comvars;
 import d3dx9_43;
+import devicehook;
 import settings;
 
 export namespace TemporalAA
@@ -364,8 +365,7 @@ public:
 
     static inline std::map<DrawKey, DrawHistory> Entities;
     static inline std::vector<void*> EntityStack;
-    static inline HRESULT(__stdcall* RealDraw)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT){};
-    static inline void** HookedVTable{};
+    static inline DeviceHook<82, HRESULT(__stdcall*)(IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT)> DrawHook;
     static inline bool Hooked{};
 
     // The Direct3D 9 runtime (DirectX 9 and DirectX 12) writes its own draw function back into the device's table when
@@ -377,16 +377,7 @@ public:
         auto device = RealDevice();
         if (!device)
             return;
-        auto vtable = *reinterpret_cast<void***>(device);
-        auto slot = vtable[82];
-        if (slot == reinterpret_cast<void*>(&DrawIndexedPrimitive))
-            return;
-        // Something else that hooked the draw after us on this table keeps it (it may call ours)
-        if (vtable == HookedVTable && Hooked && slot != reinterpret_cast<void*>(RealDraw))
-            return;
-        RealDraw = reinterpret_cast<decltype(RealDraw)>(slot);
-        injector::WriteMemory(&vtable[82], &DrawIndexedPrimitive, true);
-        HookedVTable = vtable;
+        DrawHook.Install(device, &DrawIndexedPrimitive);
         Hooked = true;
     }
 
@@ -407,11 +398,7 @@ public:
             return;
         ReleaseResources();
         Pending = true;
-        if (Hooked && HookedVTable[82] == reinterpret_cast<void*>(&DrawIndexedPrimitive))
-        {
-            injector::WriteMemory(&HookedVTable[82], RealDraw, true);
-            HookedVTable = nullptr;
-        }
+        DrawHook.Remove(&DrawIndexedPrimitive);
         Hooked = false;
     }
 
@@ -439,9 +426,15 @@ public:
     static HRESULT __stdcall DrawIndexedPrimitive(IDirect3DDevice9* device, D3DPRIMITIVETYPE type, INT baseVertex,
         UINT minIndex, UINT numVertices, UINT startIndex, UINT primitiveCount)
     {
-        if (SceneActive && !Internal)
+        // A device in front of the real one passes the draw on to this function again
+        static bool passedOn{};
+        if (SceneActive && !Internal && !passedOn)
             SetPreviousTransform(device, baseVertex, startIndex, primitiveCount);
-        return RealDraw(device, type, baseVertex, minIndex, numVertices, startIndex, primitiveCount);
+        const bool outer = !std::exchange(passedOn, true);
+        auto result = DrawHook.Original(device)(device, type, baseVertex, minIndex, numVertices, startIndex, primitiveCount);
+        if (outer)
+            passedOn = false;
+        return result;
     }
 
     static void SetPreviousTransform(IDirect3DDevice9* device, INT baseVertex, UINT startIndex, UINT primitiveCount)
