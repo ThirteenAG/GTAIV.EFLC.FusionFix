@@ -29,6 +29,12 @@
     rcp r1.z, r1.z
     mad_sat r1.z, r1.z, c0.x, c0.y
     mul r1.z, r1.z, c0.z
+    // Keep all taps on the original texel for point-filtered bitmap glyphs.
+    if b14
+        if b15
+            sub r1.z, c0.x, c0.x
+        endif
+    endif
     mul r1.xy, r1, r1.z
     mul r2.xy, r2, r1.z
     add r3.xy, r1, r2
@@ -47,4 +53,4 @@
     mul r0, r0, c0.z
     mul oC0, r0, v0
 
-// approximately 31 instruction slots used (4 texture, 27 arithmetic)
+// approximately 36 instruction slots used (4 texture, 32 arithmetic)
