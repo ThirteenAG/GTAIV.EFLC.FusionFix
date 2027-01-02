@@ -2007,7 +2007,8 @@ private:
             mousePosition = *reinterpret_cast<int32_t**>(mouse + 8) - 3;
             mouseScale = *reinterpret_cast<float**>(mouse + 0x1E) - 2;
 
-            pageBackground = reinterpret_cast<uintptr_t>(hook::pattern("83 F8 08 74 17 0F B6 0D").get_first(-5));
+            // Hook the Display branch in CFrontEndNY::Render so other plugins can still find the current screen load.
+            pageBackground = reinterpret_cast<uintptr_t>(hook::pattern("8A 0D ? ? ? ? 89 4C 24 14").get_first());
             auto backgroundBranch = hook::pattern("83 F8 08 75 C1 E8").get_first<uint8_t>();
             drawPageBackground = reinterpret_cast<uintptr_t>(backgroundBranch + 5 + *reinterpret_cast<int8_t*>(backgroundBranch + 4));
             afterPageBackground = reinterpret_cast<uintptr_t>(hook::pattern("75 41 E8 ? ? ? ? 84 C0 75 38").get_first(-7));
@@ -2106,15 +2107,15 @@ private:
                 *currentScreen == DisplayScreen)
                 *renderGame = 1;
         });
-        // mov eax, [current screen]; pages get the menu background unless they show the game, categories look like
-        // their screen
+        // Only legacy builds hook the screen load itself. Replay it when bypassing the trampoline.
         pageBackgroundHook = safetyhook::create_mid(pageBackground, [](SafetyHookContext& regs)
         {
-            regs.eax = static_cast<uintptr_t>(*currentScreen);
             if (auto page = ShownPage(); page && !page->category && activeHost == DisplayScreen && *currentScreen == DisplayScreen)
+            {
+                if (legacyExecutable)
+                    regs.eax = DisplayScreen;
                 regs.eip = page->displayGame ? afterPageBackground : drawPageBackground;
-            else
-                regs.eip = pageBackground + 5;
+            }
         });
 
         tabsInitialized = true;
