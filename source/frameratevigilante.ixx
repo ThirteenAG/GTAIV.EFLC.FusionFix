@@ -714,6 +714,28 @@ public:
     {
         FusionFix::onInitEventAsync() += []()
         {
+            // CTreeImposters::Update truncates each frame to whole milliseconds.
+            // Keep fractional milliseconds in XMM0 (CE) or ST(0) (legacy) until
+            // the original wind speed and seconds conversion are applied.
+            {
+                auto step = find_pattern(
+                    "F3 0F 10 05 ? ? ? ? F3 0F 59 05 ? ? ? ? F3 0F 11 44 24 0C D9 44 24 0C D9 7C 24 0C 0F B7 "
+                    "44 24 0C 0D 00 0C 00 00 89 44 24 10 D9 6C 24 10 DF 7C 24 10 8B 44 24 10 66 0F 6E C0 F3 0F E6 C0 "
+                    "D9 6C 24 0C C1 E8 1F F2 0F 58 04 C5 ? ? ? ? 66 0F 5A C0 F3 0F 59 C1 F3 0F 59 05 ? ? ? ? "
+                    "F3 0F 58 05 ? ? ? ? F3 0F 11 05 ? ? ? ?",
+                    "D9 05 ? ? ? ? D8 0D ? ? ? ? D9 7C 24 1A 0F B7 44 24 1A 0D 00 0C 00 00 89 44 24 20 D9 6C "
+                    "24 20 DF 7C 24 20 8B 44 24 20 85 C0 D9 6C 24 1A DB 44 24 20 7D 06 D8 05 ? ? ? ? D8 0D ? ? "
+                    "? ? D8 4C 24 1C D8 05 ? ? ? ? D9 1D ? ? ? ?");
+                if (!step.empty())
+                {
+                    const bool legacy = *step.get_first<uint8_t>() == 0xD9;
+                    if (*step.get_first<float*>(legacy ? 2 : 4) == CTimer::fTimeStep &&
+                        *step.get_first<float*>(legacy ? 72 : 100) == CTreeImposters::ms_windAng &&
+                        *step.get_first<float*>(legacy ? 78 : 108) == CTreeImposters::ms_windAng)
+                        injector::MakeJMP(step.get_first(legacy ? 12 : 16), step.get_first(legacy ? 60 : 84), true);
+                }
+            }
+
             // Add a logical frame counter alongside the regular one that counts frames as if we're running at 30 fps, which is going to be useful for fixing some fps issues
             {
                 // Initialize logical frame counter variables to 0 in CTimer::Init

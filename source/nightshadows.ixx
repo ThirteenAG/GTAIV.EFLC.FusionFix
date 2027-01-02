@@ -111,6 +111,77 @@ namespace ShadowCuts
             preparedMainPhase = 0;
     }
 
+    // SetRenderView requires an invertible camera matrix.
+    bool ValidOcclusionCamera(const void* viewport, float minimumDeterminant)
+    {
+        const auto* matrix = reinterpret_cast<const float*>(static_cast<const uint8_t*>(viewport) + 0x50);
+        const auto determinant = matrix[0] * (matrix[5] * matrix[10] - matrix[6] * matrix[9])
+            - matrix[1] * (matrix[4] * matrix[10] - matrix[6] * matrix[8])
+            + matrix[2] * (matrix[4] * matrix[9] - matrix[5] * matrix[8]);
+        return std::isfinite(determinant) && std::abs(determinant) >= minimumDeterminant;
+    }
+
+    void BuildOcclusionView(uintptr_t phase, void* system)
+    {
+        auto previousPhase = *CRenderPhase::sm_pCurrent;
+        *CRenderPhase::sm_pCurrent = phase;
+        auto view = (void*)(phase + 176);
+        auto camera = (uint8_t*)phase + 240;
+        rmOccluderSystem__SetPvsView(system, cutViewer, view, camera);
+        rmOccluderSystem__SetRenderView(system, cutViewer, view, camera + 48, camera + 32, camera);
+        rmOccluderSystem__SetOrthogonal(system, cutViewer, false);
+        COcclusion__TellRageAboutNearbyOccluders(cutViewer);
+        *CRenderPhase::sm_pCurrent = previousPhase;
+    }
+
+    // The procedural queue drains on the game thread before render-list construction.
+    // Borrow only the cut viewer and restore it before shadow selection can use it.
+    export class ScopedPlantView
+    {
+        static constexpr size_t ViewerSize = 0x5580;
+        alignas(16) static inline uint8_t saved[ViewerSize];
+        uint8_t* viewer = nullptr;
+        void* system = nullptr;
+
+    public:
+        explicit ScopedPlantView(const void* viewport)
+        {
+            if (!viewport || !pMainPhase || !*pMainPhase || !pOccludeSystem || !*pOccludeSystem ||
+                !CRenderPhase::sm_pCurrent || cutViewer < 0)
+                return;
+            if (!ValidOcclusionCamera(viewport, 0.99f))
+                return;
+            system = *pOccludeSystem;
+            auto* views = *static_cast<uint8_t**>(system);
+            if (!views || cutViewer >= static_cast<int32_t*>(system)[1])
+                return;
+
+            // TellRageAboutNearbyOccluders reads the phase type and frustum. Copy
+            // the current grcViewport without updating portals or walking the map.
+            alignas(16) uint8_t phase[176 + 1008];
+            std::memcpy(phase, reinterpret_cast<const void*>(*pMainPhase), 176);
+            std::memcpy(phase + 176, static_cast<const uint8_t*>(viewport) + 16, 1008);
+            viewer = views + ViewerSize * cutViewer;
+            std::memcpy(saved, viewer, ViewerSize);
+            BuildOcclusionView(reinterpret_cast<uintptr_t>(phase), system);
+        }
+
+        ScopedPlantView(const ScopedPlantView&) = delete;
+        ScopedPlantView& operator=(const ScopedPlantView&) = delete;
+
+        ~ScopedPlantView()
+        {
+            if (viewer)
+                std::memcpy(viewer, saved, ViewerSize);
+        }
+
+        bool IsOccluded(const void* center, float radius) const
+        {
+            return viewer && *reinterpret_cast<const unsigned*>(viewer + 0x4000) <= 64 &&
+                rmOccluderSystem__IsSphereOccluded(system, cutViewer, center, radius, false, nullptr);
+        }
+    };
+
     bool PrepareCutOcclusion(uintptr_t viewport)
     {
         occlusionReady = false;
@@ -120,12 +191,7 @@ namespace ShadowCuts
         if (!phase || !system || cutViewer < 0 || cutViewer >= ((int32_t*)system)[1])
             return false;
 
-        // SetRenderView requires an invertible camera matrix. Never leave a previous view's occluders active.
-        auto matrix = (float*)(viewport + 0x50);
-        auto determinant = matrix[0] * (matrix[5] * matrix[10] - matrix[6] * matrix[9])
-            - matrix[1] * (matrix[4] * matrix[10] - matrix[6] * matrix[8])
-            + matrix[2] * (matrix[4] * matrix[9] - matrix[5] * matrix[8]);
-        if (!std::isfinite(determinant) || std::abs(determinant) < 0.0001f)
+        if (!ValidOcclusionCamera(reinterpret_cast<const void*>(viewport), 0.0001f))
             return false;
 
         shMainUpdateViewport.thiscall<void>((void*)phase, (void*)viewport);
@@ -141,15 +207,7 @@ namespace ShadowCuts
         COcclusion__Update();
         refreshingOccluders = false;
 
-        auto previousPhase = *CRenderPhase::sm_pCurrent;
-        *CRenderPhase::sm_pCurrent = phase;
-        auto view = (void*)(phase + 176);
-        auto camera = (uint8_t*)phase + 240;
-        rmOccluderSystem__SetPvsView(system, cutViewer, view, camera);
-        rmOccluderSystem__SetRenderView(system, cutViewer, view, camera + 48, camera + 32, camera);
-        rmOccluderSystem__SetOrthogonal(system, cutViewer, false);
-        COcclusion__TellRageAboutNearbyOccluders(cutViewer);
-        *CRenderPhase::sm_pCurrent = previousPhase;
+        BuildOcclusionView(phase, system);
         occlusionReady = true;
 
         return true;

@@ -15,6 +15,8 @@ export namespace TemporalAA
     using Mode = Antialiasing::Mode;
     bool IsTemporalAntialiasing(int32_t value);
     Mode GetMode();
+    inline bool (*UsesCameraMotion)(void* entity){};
+    void ReprojectGrass(const float* current, float* previous);
 }
 
 // 1.0.7.0, 1.0.8.0, 1.1.2.0, 1.1.3.0: grcViewport::RegenerateMatrices takes the viewport in ESI
@@ -855,7 +857,9 @@ public:
         static inline SafetyHookInline hook{};
         static int __fastcall AddToDrawList(void* entity, void* edx, int a2, int a3, int a4, int a5)
         {
-            if (!bMarkingEntities)
+            // Rigid clumps only need camera motion. Per-entity markers would
+            // split consecutive grass commands before they can be batched.
+            if (!bMarkingEntities || (TemporalAA::UsesCameraMotion && TemporalAA::UsesCameraMotion(entity)))
                 return hook.unsafe_thiscall<int>(entity, a2, a3, a4, a5);
 
             Append(CTemporalDC::Type::EntityBegin, entity);
@@ -975,6 +979,17 @@ public:
 
 export namespace TemporalAA
 {
+    bool IsTrackingEntity()
+    {
+        return !Temporal::EntityStack.empty();
+    }
+
+    void ReprojectGrass(const float* current, float* previous)
+    {
+        if (Temporal::SceneActive && Temporal::Current.Valid)
+            (Temporal::Matrix::From(current) * Temporal::CameraReprojection).To(previous);
+    }
+
     bool IsTemporalAntialiasing(int32_t value)
     {
         return value == FusionFixSettings.AntialiasingText.eTAA || value == FusionFixSettings.AntialiasingText.eDLAA || value == FusionFixSettings.AntialiasingText.eFSR;

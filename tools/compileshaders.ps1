@@ -29,6 +29,12 @@ $shaders = @(
     @{ Src = "source/resources/snow/*.ps"; T = "ps_3_0"; E = "main"; Fo = "source/resources/snow/{0}ps.pso" }
     @{ Src = "source/resources/snow/*.vs"; T = "vs_3_0"; E = "main"; Fo = "source/resources/snow/{0}vs.vso" }
 
+    # Procedural grass
+    @{ Src = "source/resources/GrassMotion.hlsl"; T = "vs_3_0"; E = "Grass";          Fo = "source/resources/GrassMotion.vso" }
+    @{ Src = "source/resources/GrassMotion.hlsl"; T = "vs_3_0"; E = "GrassInstanced"; Fo = "source/resources/GrassMotionInstanced.vso" }
+    @{ Src = "source/resources/GrassMotion.hlsl"; T = "vs_3_0"; E = "MixedGrass";     Fo = "source/resources/GrassMotionMixed.vso" }
+    @{ Src = "source/resources/GrassMotion.hlsl"; T = "vs_3_0"; E = "TreeMotion";     Fo = "source/resources/GrassMotionTree.vso" }
+
     # Sunshafts
     @{ Src = "source/resources/SunShafts_PS.hlsl"; T = "ps_3_0"; E = "SSDraw";    Fo = "source/resources/SSDraw_PS.pso"    }
     @{ Src = "source/resources/SunShafts_PS.hlsl"; T = "ps_3_0"; E = "SSPrepass"; Fo = "source/resources/SSPrepass_PS.pso" }

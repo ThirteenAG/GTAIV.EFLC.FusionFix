@@ -345,6 +345,10 @@ source/**/*.vso
 !source/resources/snow/blitvs.vso
 !source/resources/snow/snowps.pso
 !source/resources/snow/snowvs.vso
+!source/resources/GrassMotion.vso
+!source/resources/GrassMotionInstanced.vso
+!source/resources/GrassMotionTree.vso
+!source/resources/GrassMotionMixed.vso
 !source/resources/SSDraw_PS.pso
 !source/resources/SSPrepass_PS.pso
 !source/resources/SSAdd_PS.pso
